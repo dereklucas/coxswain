@@ -6,6 +6,7 @@ import { test } from "node:test";
 import systemOne from "../index.ts";
 import type { Entry } from "../src/provenance.ts";
 import { hash } from "../src/provenance.ts";
+import { Journal } from "../src/journal.ts";
 
 function harness(answers: string[]) {
   const hooks = new Map<string, Function>();
@@ -76,6 +77,7 @@ function harness(answers: string[]) {
   systemOne(pi, { root, sources: false });
   return {
     ctx,
+    root,
     hooks,
     bus,
     messages,
@@ -197,6 +199,43 @@ test("shadow mode cannot leak held background evidence through an unguarded deli
     assert.equal(
       h.entries.some((e) => e.customType === "system-one:effect"),
       false,
+    );
+  } finally {
+    await h.close();
+  }
+});
+test("shadow choice and human feedback attribution survive a session reload", async () => {
+  const h = harness(["noop", "prompt.finish_requested"]);
+  try {
+    await h.start();
+    await h.input("Work within this request");
+    await h.before();
+    await h.commands.get("s1").handler("mode shadow", h.ctx);
+    h.entries.push({
+      id: "old-receipt",
+      type: "custom",
+      customType: "system-one:effect",
+      data: {
+        id: "historic-effect",
+        action: "prompt.refocus",
+        event: "historic-event",
+        requestId: "request",
+        at: 1,
+        idle: false,
+      },
+    });
+    await h.start();
+    await h.before();
+    await h.commands.get("s1").handler("feedback good useful", h.ctx);
+    const rows = Journal.read(join(h.root, "traces"));
+    assert.equal(h.messages.length, 0);
+    assert.equal(
+      rows.filter((r) => r.kind === "session.start").at(-1)?.value.mode,
+      "shadow",
+    );
+    assert.equal(
+      rows.find((r) => r.kind === "feedback.human")?.value.event,
+      "historic-event",
     );
   } finally {
     await h.close();

@@ -49,8 +49,8 @@ The backup destination must not already exist. Reload Pi or start a new session 
 
 - `/s1`: current mode, worker preference, activity state, dependencies, latest decision and trace location.
 - `/s1 mode shadow`: record proposed controller effects without applying them. **Not a worker/tool sandbox.** Existing worker tool calls still run.
-- `/s1 mode live`: normal operation; this is the default.
-- `/s1 feedback good|bad|neutral <reason>`: explicitly label the most recent intervention, or latest decision if none. This is human feedback, not a model's inferred verdict.
+- `/s1 mode live`: normal operation; this is the default on a fresh branch. Mode choices persist on the active session branch across reloads.
+- `/s1 feedback good|bad|neutral <reason>`: explicitly label the most recent intervention, or latest decision if none. Intervention identity survives reload. This is human feedback, not a model's inferred verdict.
 - `watch { action: "start", command: "…", purpose: "…" }`: run an already-authorized background command. `stop` rejects late output; `list` exposes actual watcher state. Reusing an ID advances its generation.
 
 GitHub and, in Beads workspaces, Beads feeds start with the selected virtual model. Native subagent lifecycle events update dependency state, but the native subagent owner retains its result delivery and wake. The controller does not send duplicate completion notifications.

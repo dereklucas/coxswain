@@ -175,6 +175,7 @@ export default function systemOne(
       action: effect.action,
       at: Date.now(),
       requestId: effect.requestId,
+      event: origin.id,
       idle: current.idle,
       model: effect.model,
     });
@@ -340,13 +341,22 @@ export default function systemOne(
       (item, reason) =>
         controllerAudit.write("event.discarded", { event: item.id, reason }),
     );
+    mode = "live";
     for (const entry of entries()) {
+      if (
+        entry.type === "custom" &&
+        entry.customType === "system-one:mode" &&
+        ["live", "shadow"].includes(entry.data?.mode)
+      )
+        mode = entry.data.mode;
       if (
         entry.type === "custom" &&
         entry.customType === RECEIPT &&
         entry.data?.id
       ) {
         if (entry.data.model) preferred = entry.data.model;
+        else if (typeof entry.data.event === "string")
+          lastIntervention = entry.data.event;
         budget.record(
           {
             kind: entry.data.action?.startsWith("route.")
@@ -654,6 +664,7 @@ export default function systemOne(
       ctx = context;
       if (/^mode (live|shadow)$/.test(args)) {
         mode = args.endsWith("shadow") ? "shadow" : "live";
+        pi.appendEntry("system-one:mode", { mode });
         invalidate();
         audit.write("experiment.mode", { mode });
       } else if (args.startsWith("feedback ")) {

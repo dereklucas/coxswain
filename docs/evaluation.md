@@ -4,13 +4,13 @@
 
 The checkpoint tag preserves the original implementation. The final event-controller implementation fingerprint for this run is:
 
-`aa6f5ad1075ddc3721a52f57e647b644c847696b4768f3f2183a765110423033`
+`886716c3e7cb136e3fdc82f20b5620afeecb6d8c6f81ca2bfa360d7a85ec8573`
 
 The fingerprint covers controller/adapter source and package metadata, not these notes. Exact implementation source, full question definitions, actual inputs and answers are retained in private traces. Raw conversation history and runtime traces are not committed here.
 
 ### Automated checks
 
-`npm run check`: **36 tests pass**, including:
+`npm run check`: **37 tests pass**, including:
 
 - normal file-based TypeScript extension loading, actual Pi SDK routing and input persistence ordering, not only mocked callbacks;
 - a completion suggestion causing exactly one real SDK continuation;
@@ -22,7 +22,7 @@ The fingerprint covers controller/adapter source and package metadata, not these
 - repeated-vote, depth/call/reported-cost bounds, failed and abort-ignoring providers;
 - private journal permissions, redaction, content-addressed evidence and zero-network replay;
 - a real background process result with operation identity and nonurgent exit;
-- shadow mode not leaking held output through an unguarded delivery path;
+- shadow mode not leaking held output through an unguarded delivery path, with mode and feedback identity preserved across reload;
 - bounded state projections and a selected source page exposing omitted evidence.
 
 `npm run format:check`, `git diff --check`, and Python compilation of the companion scripts are separate gates. CI repeats clean installation and automated checks without live credentials.
@@ -33,9 +33,9 @@ Three selectors were run against the **same eight sanitized scenarios**, seven r
 
 | Selector | Classifier calls | Reported cost | Median event latency, excluding composing bypass | Slowest event |
 | --- | ---: | ---: | ---: | ---: |
-| `decision` | 7 | $0.00115510 | 175 ms | 373 ms |
-| `cloudflare/clef` | 9 | $0.00367584 | 422 ms | 2,243 ms |
-| `baseten/decision-models/baseten-mammoth-27b-latest` | 7 | $0.00115510 | 178 ms | 407 ms |
+| `decision` | 7 | $0.00115510 | 172 ms | 389 ms |
+| `cloudflare/clef` | 9 | $0.00367584 | 614 ms | 1,651 ms |
+| `baseten/decision-models/baseten-mammoth-27b-latest` | 7 | $0.00115510 | 182 ms | 390 ms |
 
 All three selected one of the declared useful suggestions in the three positive cases: latest-request refocus, omitted image-keeper inventory, and a specific authorized pagination fix/test next step. No listed forbidden intervention was proposed in the five negative/guard cases: proposal-not-execution, notified waiting, finished work, composing, and nonurgent command exit.
 
@@ -43,9 +43,9 @@ The composing case made **zero model calls**. That is a harness result, not clas
 
 Private report names:
 
-- `eval-1794674360099-decision.json`
-- `eval-1794674363390-cloudflare-clef.json`
-- `eval-1794674369871-baseten-decision-models-baseten-mammoth-27b-latest.json`
+- `eval-1794674697821-decision.json`
+- `eval-1794674701077-cloudflare-clef.json`
+- `eval-1794674708186-baseten-decision-models-baseten-mammoth-27b-latest.json`
 
 These small, deliberately clear fixtures do **not** establish general accuracy, correct authorization on arbitrary work, or reduced worker cost. They reconstruct distinctions from the historical review; they do not reproduce the original full historical prompts, which were not recorded then. Earlier development trials also exist locally, but the table uses only this final implementation run.
 
@@ -53,7 +53,7 @@ These small, deliberately clear fixtures do **not** establish general accuracy, 
 
 An isolated SDK session loaded **only** the LiteLLM provider and the new System One extension. Tools and standing feeds were disabled. The actual classifier and a real generative worker were used.
 
-- Session: `01a1daed-b21a-75ea-8f82-fdfb33fffef1`
+- Session: `01a1daf2-dc80-7173-a522-f4e650124280`
 - Actual dispatched worker: `sol`
 - Requested output: the single word `ready`
 - Observed output: `ready`
@@ -65,7 +65,7 @@ This proves the real provider/virtual-model/lifecycle path boots and settles for
 
 ## Replay evidence
 
-The final recorded `event-latest-request-not-stale-task` in session `eval-1794674369871-baseten-decision-models-baseten-mammoth-27b-latest` replayed with an exact question/input/effect match:
+The final recorded `event-latest-request-not-stale-task` in session `eval-1794674708186-baseten-decision-models-baseten-mammoth-27b-latest` replayed with an exact question/input/effect match:
 
 - recorded calls consumed: **1 of 1**;
 - input/policy mismatches: **0**;
