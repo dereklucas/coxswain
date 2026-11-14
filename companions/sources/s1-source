@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Event sources for System One's watch tool: each prints one line per new event, nothing else.
+
+    s1-source github [--interval 60]          notifications + your open PRs' checks and reviews
+    s1-source beads [--interval 60]           issues in this directory's beads DB changing state
+    s1-source brightbot JOB_ID... [--interval 10]   Brightbot job events until every job is terminal
+
+The first poll only records a baseline, so a backlog is never replayed. Source failures go to
+~/.pi/agent/system-one/sources.log, not stdout or stderr: the watcher would judge them as events.
+"""
+import datetime as dt
+import json
+import os
+import subprocess
+import sys
+import time
+
+LOG = os.path.expanduser("~/.pi/agent/system-one/sources.log")
+BRIGHTBOT = "https://brightbot.dev.internal.brightside.com"
+BRIGHTBOT_VERSION = "2026-09-02"
+
+
+def now_iso():
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def fail(source, msg):
+    with open(LOG, "a") as f:
+        f.write(f"{now_iso()} {source}: {msg.strip()[:500]}\n")
+
+
+def run(source, args):
+    p = subprocess.run(args, capture_output=True, text=True, timeout=60)
+    if p.returncode != 0:
+        fail(source, p.stderr or p.stdout)
+        return None
+    try:
+        return json.loads(p.stdout)
+    except json.JSONDecodeError:
+        fail(source, f"unparseable output: {p.stdout[:200]}")
+        return None
+
+
+def emit(line):
+    print(line, flush=True)
+
+
+def web_url(api_url):
+    if not api_url:
+        return ""
+    u = api_url.replace("https://api.github.com/repos/", "https://github.com/")
+    return u.replace("/pulls/", "/pull/").replace("/commits/", "/commit/")
+
+
+PRS = """{viewer{pullRequests(states:[OPEN],last:50){nodes{number title url repository{nameWithOwner}
+  reviewDecision commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}"""
+
+
+def github(interval):
+    since, prs = now_iso(), None
+    while True:
+        stamp = now_iso()
+        notes = run("github", ["gh", "api", f"notifications?since={since}&all=false"])
+        if notes is not None:
+            for n in notes:
+                s = n.get("subject", {})
+                emit(f"github {n.get('reason')}: {n['repository']['full_name']} {s.get('type')} \"{s.get('title')}\" {web_url(s.get('url'))}")
+            since = stamp
+        data = run("github", ["gh", "api", "graphql", "-f", f"query={PRS}"])
+        if data is not None:
+            cur = {}
+            for p in data["data"]["viewer"]["pullRequests"]["nodes"]:
+                commit = (p["commits"]["nodes"] or [{}])[0].get("commit") or {}
+                checks = (commit.get("statusCheckRollup") or {}).get("state") or "NONE"
+                cur[p["url"]] = (checks, p["reviewDecision"] or "NONE", p["title"], p["repository"]["nameWithOwner"], p["number"])
+            if prs is not None:
+                for url, (checks, review, title, repo, num) in cur.items():
+                    old = prs.get(url)
+                    if old is None:
+                        emit(f"github pr opened: {repo}#{num} \"{title}\" checks {checks} {url}")
+                        continue
+                    if old[0] != checks:
+                        emit(f"github checks {old[0]} -> {checks}: {repo}#{num} \"{title}\" {url}")
+                    if old[1] != review:
+                        emit(f"github review {old[1]} -> {review}: {repo}#{num} \"{title}\" {url}")
+                for url in prs.keys() - cur.keys():
+                    _, _, title, repo, num = prs[url]
+                    emit(f"github pr closed or merged: {repo}#{num} \"{title}\" {url}")
+            prs = cur
+        time.sleep(interval)
+
+
+def beads(interval):
+    seen, since = None, now_iso()
+    while True:
+        stamp = now_iso()
+        rows = run("beads", ["bd", "list", "--json", "--all", "-n", "0", "--updated-after", since])
+        if rows is not None:
+            seen = seen or {}
+            for r in rows if isinstance(rows, list) else []:
+                key = r.get("id")
+                state = (r.get("status"), r.get("assignee") or r.get("owner"), r.get("priority"))
+                old = seen.get(key)
+                if old != state:
+                    change = f"{old[0]} -> {state[0]}" if old and old[0] != state[0] else (state[0] if not old else "updated")
+                    emit(f"beads {key} {change}: \"{r.get('title')}\" assignee {state[1] or '-'} priority {state[2]}")
+                seen[key] = state
+            since = stamp
+        time.sleep(interval)
+
+
+def brightbot(jobs, interval):
+    cursors = {j: 0 for j in jobs}
+    while cursors:
+        for job in list(cursors):
+            body = run("brightbot", ["cloudflared", "access", "curl", f"{BRIGHTBOT}/api/jobs/{job}/events?since={cursors[job]}", "-sS", "-H", f"Brightbot-Version: {BRIGHTBOT_VERSION}"])  # cloudflared needs the URL first
+            if body is None or "events" not in body:
+                if body is not None:
+                    fail("brightbot", json.dumps(body)[:300])
+                continue
+            for e in body["events"]:
+                detail = {k: v for k, v in e.items() if k not in ("id", "class", "kind", "created_at") and v not in (None, "", [], {})}
+                emit(f"brightbot job {job} {e.get('class')} {e.get('kind')}: {json.dumps(detail)[:1500]}")
+                if e.get("class") == "terminal":
+                    cursors.pop(job, None)
+            if job in cursors:
+                cursors[job] = body.get("cursor", cursors[job])
+        time.sleep(interval)
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    interval = None
+    if "--interval" in args:
+        i = args.index("--interval")
+        interval = float(args[i + 1])
+        del args[i : i + 2]
+    if not args or args[0] not in ("github", "beads", "brightbot"):
+        sys.exit(__doc__)
+    if args[0] == "github":
+        github(interval or 60)
+    elif args[0] == "beads":
+        beads(interval or 60)
+    else:
+        if len(args) < 2:
+            sys.exit("brightbot needs at least one job id")
+        brightbot(args[1:], interval or 10)

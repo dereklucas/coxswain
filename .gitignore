@@ -1,0 +1,7 @@
+node_modules/
+coverage/
+.artifacts/
+.env
+*.jsonl
+.DS_Store
+__pycache__/
