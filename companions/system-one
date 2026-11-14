@@ -1,76 +1,77 @@
 #!/usr/bin/env python3
-"""System One tooling.
+"""system-one cost <session-id-or-prefix>
 
-    system-one cost <sessionId-or-prefix>
-
-Decision-model tokens and cost by model and kind, from the per-call rows in
-judgments.jsonl, and the routing saving from the session's system-one-usage
-entries: worker cost repriced at the top tier, minus actual worker cost, minus
-the decision models.
+Report observed classifier and worker costs from v2 private traces and legacy
+judgments. Counterfactual 'savings' are not measured and are not reported.
 """
-import glob, json, os, sys
+import glob
+import json
+import os
+import sys
 from collections import defaultdict
 
-HOME = os.path.expanduser("~/.pi/agent")
-LOG = f"{HOME}/system-one/judgments.jsonl"
+ROOT = os.path.expanduser("~/.pi/agent/system-one")
+
+
+def hydrate(value):
+    if isinstance(value, dict):
+        if value.get("$systemOneBlobVersion") == 1 and len(value) == 2:
+            digest = value["$systemOneBlob"]
+            if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+                raise ValueError("invalid blob digest")
+            with open(f"{ROOT}/traces/blobs/{digest}.json") as source:
+                return hydrate(json.load(source))
+        return {k: hydrate(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [hydrate(v) for v in value]
+    return value
 
 
 def cost(prefix):
-    calls = []
-    with open(LOG) as f:
-        for line in f:
-            if '"kind":"call"' not in line:
-                continue
-            r = json.loads(line)
-            if r["session"].startswith(prefix):
-                calls.append(r)
-    files = [f for f in glob.glob(f"{HOME}/sessions/*/*.jsonl") if prefix in os.path.basename(f)]
-    if not calls and not files:
-        sys.exit(f"no session or decision-model calls match {prefix}")
-    sessions = sorted({c["session"] for c in calls})
-    if len(sessions) > 1:
-        sys.exit(f"prefix {prefix} matches several sessions: {', '.join(sessions)}")
-
-    print(f"session {sessions[0] if sessions else os.path.basename(files[0])}")
-    if not calls:
-        print("  no decision-model call rows: this session predates per-call logging.")
-        print("  LiteLLM /spend/logs carries the session id as session_id for calls made after per-call logging began.")
-    else:
-        for title, key in (("by model", "model"), ("by kind", "for")):
-            agg = defaultdict(lambda: [0, 0, 0, 0, 0.0])
-            for c in calls:
-                a = agg[c[key]]
-                a[0] += 1
-                a[1] += 0 if c["ok"] else 1
-                a[2] += c["promptTokens"]
-                a[3] += c["outputTokens"]
-                a[4] += c["cost"]
-            print(f"\n  decision models {title}:")
-            print(f"    {'':44} {'calls':>6} {'failed':>6} {'in tok':>10} {'out tok':>8} {'cost':>9}")
-            for k, (n, bad, pin, pout, usd) in sorted(agg.items(), key=lambda kv: -kv[1][4]):
-                print(f"    {k.rsplit(chr(47), 1)[-1][:44]:44} {n:>6} {bad:>6} {pin:>10,} {pout:>8,} ${usd:>8.4f}")
-    decision = sum(c["cost"] for c in calls)
-
-    worker = at_top = 0.0
-    top = None
-    entries = 0
-    for f in files:
-        with open(f) as fh:
-            for line in fh:
-                if '"system-one-usage"' not in line:
+    calls, workers, sessions = [], [], set()
+    for path in glob.glob(f"{ROOT}/traces/*.jsonl*"):
+        with open(path) as source:
+            for line in source:
+                try:
+                    row = json.loads(line)
+                    if not row.get("session", "").startswith(prefix):
+                        continue
+                    sessions.add(row["session"])
+                    if row["kind"] not in ("model.response", "model.error", "worker.turn"):
+                        continue
+                    with open(f'{ROOT}/traces/blobs/{row["blob"]}.json') as blob:
+                        value = hydrate(json.load(blob))
+                    if row["kind"] == "worker.turn":
+                        workers.append(value)
+                    else:
+                        answer = value.get("answer", {})
+                        usage = answer.get("usage") or {}
+                        calls.append({"model": value["model"], "ok": answer.get("stopReason") == "stop", "cost": (usage.get("cost") or {}).get("total"), "input": usage.get("input", 0), "output": usage.get("output", 0)})
+                except (ValueError, KeyError, OSError):
                     continue
-                e = json.loads(line)
-                if e.get("type") == "custom" and e.get("customType") == "system-one-usage":
-                    entries += 1
-                    worker += e["data"]["worker"]["cost"]
-                    at_top += e["data"]["worker"]["atTop"]
-                    top = e["data"]["worker"].get("top", top)
-    print(f"\n  decision models total: ${decision:.4f} over {len(calls)} calls")
-    if entries:
-        print(f"  worker models: ${worker:.4f} actual vs ${at_top:.4f} if every request had gone to {top}")
-        print(f"  routing saving: ${at_top - worker:.4f} gross, ${at_top - worker - decision:.4f} after the decision models")
-    else:
-        print("  no system-one-usage entries in the session file, so no routing saving to report.")
+    legacy = f"{ROOT}/judgments.jsonl"
+    if os.path.exists(legacy):
+        with open(legacy) as source:
+            for line in source:
+                try:
+                    row = json.loads(line)
+                    if row.get("kind") == "call" and row.get("session", "").startswith(prefix):
+                        sessions.add(row["session"])
+                        calls.append({"model": row["model"], "ok": row["ok"], "cost": row.get("cost"), "input": row.get("promptTokens", 0), "output": row.get("outputTokens", 0)})
+                except (ValueError, KeyError):
+                    continue
+    if len(sessions) != 1:
+        sys.exit(f"Expected one session for {prefix}; found: {', '.join(sorted(sessions)) or 'none'}")
+    aggregate = defaultdict(lambda: {"calls": 0, "failures": 0, "reported_cost": 0.0, "unknown_cost_calls": 0, "input": 0, "output": 0})
+    for call in calls:
+        group = aggregate[call["model"]]
+        group["calls"] += 1
+        group["failures"] += not call["ok"]
+        group["reported_cost"] += call["cost"] or 0
+        group["unknown_cost_calls"] += call["cost"] is None
+        group["input"] += call["input"]
+        group["output"] += call["output"]
+    print(json.dumps({"session": next(iter(sessions)), "classifiers": dict(aggregate), "worker_reported_cost": sum((w.get("usage") or {}).get("cost", {}).get("total", 0) for w in workers), "worker_turns_with_v2_telemetry": len(workers), "warning": "Observed reported costs only. Missing cost is not zero; legacy costs may have omitted unknowns. No causal savings estimate."}, indent=2))
 
 
 if __name__ == "__main__":
