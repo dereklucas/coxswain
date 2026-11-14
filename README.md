@@ -1,99 +1,109 @@
-# System One: a harness whose controller is a decision model
+# System One
 
-Today's harnesses are System Two all the way down. The generative model is
-the controller: it picks the next tool, decides it's done, and decides when
-to ask you. Every one of those control decisions costs a full generation and
-comes back as prose, with no probability, no threshold, and no record you
-can learn from. So harnesses only judge at a few checkpoints.
+An event-driven decision-model supervisor for Pi. Select **`s1/auto`**; a fast classifier decides where supervisory attention is useful, while generative workers do the work.
 
-Decision models (Mammoth, Clef, Elephant; the gateway endpoint is literally
-`/v1/systemone`) answer typed questions with calibrated probabilities in
-about 0.3 s, for close to $0. That inverts the design. **The harness is a
-layer of judgment that runs on every event, and generative models are
-subroutines it calls to produce work.**
+The unmodified original plugin is preserved at **`checkpoint/pre-event-controller`** (`8f717a8`). The experiment replaces fixed turn/watch/settle/idle question chains with a bounded decision loop. It is experimental, not a claim of improved real-world accuracy.
 
-```
-            ┌──────────────── System One (decision models) ────────────────┐
- message ──►│ which model? tier? kind? steps? clear? (ensemble)    │──► route the judges' model pick, cache-priced; log the ladder's
-            │                                                              │    + "ask first" steer
- tool step ►│ stuck? drifting?            (single fast judge, async)       │──► escalate tier / refocus steer
- stopping  ►│ done? verified? waiting on user?   (ensemble)                │──► send back once
-            └──────────────────────────────────────────────────────────────┘
-                  every judgment + probabilities → judgments.jsonl
-```
+## What controls what
 
-## What each judgment does
+Pi emits a request, worker step, completion boundary, background event, or idle event. The decision model selects an installed capability:
 
-| When | Questions | Action |
-|---|---|---|
-| Every turn | — | The worker's system prompt gets a *work without waiting* section: assume, state it, keep going; ask only consequential, genuinely unclear questions. An ambiguous request is steered to proceed on the likely reading. |
-| Each message | `tier`, `kind`, `model`, `correction`, `steps`, `clear` (Mammoth, Clef and Luna), given the task summary, the conversation, and `previous_model` | The judges' own `model` pick routes the work: the likeliest model in the catalog (mirrored from brightbot's `config/system_one/models.yml`) that the gateway serves and the thinking level allows. The tier-and-kind ladder is worked out beside it and logged on every route as `ladder`, next to `picked` and the `model` that did the work, so outcomes can compare the two; brightbot does the reverse. The ladder takes the highest tier the judges give at least 40% (brightbot uses 25% for unattended Jobs) and the first served model in that tier's list for the kind, then its general list. It stands in when the judges give no usable pick. A correction moves to the ladder's model one tier above the previous one (deep work stays deep), unless the pick is already there. A drop to a cheaper tier waits while the current model's cache is warm and staying costs less over the expected `steps` than rewriting the context into the cheaper model's cache (cache state comes from when each model's cache was last actually read or written, per the provider's usage). An unclear request is steered to proceed on the likely reading. |
-| After each tool step | `stuck`, `drifting`, `steps_left` (the gateway's `decision` alias, off the critical path) | Stuck: the next request moves to the ladder's model one tier up, once per turn. Drifting: a `[System One]` note on the next step. `steps_left` prices trimming. |
-| Each request | `needed` per aged tool output over 2k chars (Mammoth, in parallel, off the critical path) | Outputs unlikely to be needed are sent as a stub. `session.jsonl` keeps the full output; the elision is a `system-one-memory` custom entry, so it follows `/tree`. Applied when the cache is cold (the model's cache unused for longer than its TTL), the provider-reported context passes half the window, or the per-request saving over the watcher's `steps_left` beats the one-time cache rewrite. |
-| Open `ask_user_question` | `pick` per question, `consequential` (ensemble) | Predictable, low-stakes answers are submitted after 30 s unless you answer first, through rpiv-ask-user-question's `rpiv:ask-user:answer` channel. |
-| Each burst of a watched command's output, and its exit | `relevant`, `urgent`, `actionable` (Mammoth) | The `watch` tool runs a command in the background (CI checks, dev server, log tail, deploy). Output is grouped into bursts (2 s quiet, 30 s max), deduplicated (digits ignored, 10 min), and judged against the conversation. Noise is dropped; relevant events arrive with the next turn; urgent ones interrupt a running agent; an idle agent is woken for urgent or actionable events (6 per hour max). A relevant exit is always delivered now. |
-| Standing feeds and delegated jobs | same as watched output | `~/.pi/agent/system-one/sources/s1-source` prints one line per new event and nothing else. Each s1 session starts `github` (notifications since start, plus check, review, and open/closed changes on your open PRs, every 60 s) and, in projects with `.beads/`, `beads` (issues changing status, assignee, or priority). For a delegated Brightbot job the agent watches `s1-source brightbot <job-id>` (events every 10 s, ends at terminal). The first poll is a baseline, so no backlog is replayed; source failures go to `sources.log`, not to the judge. |
-| Idle 30 s after settling | `obvious_next`, `needs_user`, `consequential` (ensemble) | Useful work that needs no user and isn't consequential is started with a `[System One]` message; at most three autonomous turns per real user message. |
-| Before the agent stops | `done`, `verified`, `waiting_on_user` (ensemble), given the task summary, the evidence, and the running watchers | Not done, or claims without observed evidence: sent back. Ending on a question for the user, or stopping to wait on a watched process, is allowed; the idle tick picks up work that does not depend on the answer. Once per turn. Afterwards the snippets are refreshed. |
-| When the agent stops, and at your next message | `right` per System One action (ensemble), given the action, the steps before and after it, the task, and your reply if any | Labels every action for the track record (right at 65% or more, wrong at 35% or less, otherwise unsure and left out of the rates; a follow-up request is not evidence against an action): routes, escalations, steers, ticks, auto-answers, delivered events, letting the agent stop, and staying quiet on a drift reading of 30% or more. Labels made when the agent stops cover unattended runs (shutdown waits up to 10 s for them); your reply re-labels the same actions and supersedes them. `/s1` shows the latest label per action and counts by source (hindsight, reply, re-runs of elided output). |
+- inspect direct human history, expanded steps, a selected output page, dependencies, receipts, or the event;
+- ask a narrower progress, completion, claim, authority, ambiguity, next-step, or event question;
+- select a question for an independent advisor, preserving disagreement rather than averaging it away;
+- route the next worker request to an available catalog model;
+- choose a bounded worker suggestion or deliver a background result;
+- wait, hold for the next real turn, or do nothing.
 
-All questions, thresholds, tiers and note texts live in **`policy.ts`**. The
-agent is that file.
+There is **no mandatory inspect → assess → intervene sequence**. The same controller handles all events; capabilities are a library, not a workflow. Recursive calls must change evidence, question, or advisor. Repeated unchanged questions stop the evaluation. Models never get arbitrary shell execution, new permissions, or a way to answer as the human.
 
-## Use it
+Code owns identity, actual input provenance, operation generations, cancellation, branch scope, at-most-once attempt receipts, and budgets. Models decide relevance and whether work can usefully proceed. A running feed does not mechanically forbid unrelated authorized work. A command exit is not inherently urgent, a proposal is not an execution claim, and an unfinished project is not permission to start something new.
 
-```bash
-pi --model s1/auto        # or /model → "System One (decision-model harness)"
+## Typing is not idleness
+
+Terminal input, nonempty editor drafts, blocking UI prompts, and a **15-second quiet grace period** suppress System One interventions and autonomous activation. Terminal device reports are not treated as keystrokes. Draft text and keystrokes are never recorded. Actual submission bypasses the quiet grace immediately.
+
+Input changes cancel in-flight judgments. Every effect is checked again immediately before dispatch, including judgments that finished after typing began. Background output continues to be collected; bounded held output is reconsidered after activity subsides or supplied on the next real turn. System One also suppresses its urgent worker delivery while composing: **watch is not a safety-paging service**.
+
+RPC clients must emit `system-one:user-activity` with `{ composing: true | false }` on Pi's extension event bus to expose *unsent* composing state. A server cannot discover an RPC client's unsent draft. Other extensions own their own notifications; System One does not intercept their delivery APIs.
+
+## Install and operate
+
+Requires Node 22+, Pi **1.5.2+**, and the configured LiteLLM provider with a classifier named `decision` and workers from `policy.ts`. Advisor models are used only if the controller selects one and it is installed. The gateway alias `decision` is not assumed to identify any particular underlying model.
+
+```sh
+npm ci --ignore-scripts
+npm run check
 ```
 
-- The footer shows the latest judgment, for example
-  `🧠 sol 61% · ladder fable → sol (732ms)`, or `ladder agrees` when both pick the same model.
-- `[System One]` notes appear in the transcript whenever a judgment steers
-  the worker.
-- `/s1` shows this session's judgments, routes, steers, escalations, and cost
-  compared with an all-opus estimate, and how often the ladder agreed with the
-  model that was routed.
-- Every judgment is logged to `~/.pi/agent/system-one/judgments.jsonl`.
-- Every judgment's full inputs and answers go to `~/.pi/agent/system-one/inputs.jsonl`, so a changed question or threshold can be replayed against real history. It holds conversation excerpts and commands; it stays local and is not rotated yet.
-- Every decision-model call, failures included, is a `call` row in `judgments.jsonl` (kind, model, tokens, billed cost, ms) and is tagged for LiteLLM with `x-litellm-session-id` and `x-litellm-tags: system-one,kind:<kind>`, so `/spend/logs` rows carry `session_id`. Each settled turn writes a `system-one-usage` entry to the session: decision-model usage, plus worker cost actual and repriced at the top tier. `~/.pi/agent/system-one/system-one cost <sessionId>` prints decision cost by model and kind, and the routing saving.
-- `/s1-replay <question> [--at 0.5] [--last 200]` re-runs the logged inputs that asked `<question>` against the current `policy.ts` (edit, `/reload`, replay) with the same models, 16 at a time. It reports how far probabilities moved, how many decisions flip across the threshold, and each flip with its ledger label (right, wrong, unlabeled).
-- **Snippets** are short texts System One keeps current for each session: `goal` (60 words), `summary` (aim under 100 words of natural prose), `waiting_for` (50: what outcomes would change what the agent does) and `status` (fewer than 10 words). They are stored as `system-one-snippet` custom entries, so they follow `/tree` and restarts, and are never sent to the worker as turns. They are table entries in `policy.ts` (`SNIPPETS`): a gate question, a word cap and an update prompt. To add one, add an entry and a reader.
-  - **Gate:** after each real user message, every 30 s during a run of tool steps, when the agent stops, when a watcher exits, and when an event is delivered to an idle agent (the event text counts as new activity), one Mammoth call asks every snippet "does this need an update?" against the current texts and only the new activity. Each yes fires a background Luna rewrite. Nothing waits on it except the done check, which waits for an in-flight update, and shutdown, which waits up to 15 s so a `pi -p` run or subagent leaves its snippets on disk.
-  - **Readers:** every judge receives `task` (goal, summary, and waiting_for unless it says "Nothing."), plus the user's latest message verbatim. The event judge uses `waiting_for` to decide whether an event could change what the session does. `status` shows in the footer during a run and clears when the agent stops. `/summary` prints only the `summary` snippet; it also appears after 3 minutes of idle. `goal` and `waiting_for` stay internal for their readers.
-  - System One's own notes stay out of the conversation the judges and rewriters see, so a steer can't reinforce itself.
-- The thinking level sets the budget: `low` never routes to a deep-tier model
-  (opus, fable, astra), `medium`/`high` are balanced, and `xhigh` never routes
-  to luna. A pick outside the budget is skipped for the next likeliest.
-- Every hook is inactive unless `s1/auto` is the selected model.
+Use the repository as the extension directory, **instead of loading it alongside the original plugin**:
 
-## What testing showed (2026-10-28)
+```sh
+# Preserve the existing live directory outside extensions first.
+mkdir -p ~/.pi/agent/system-one/backups
+mv ~/.pi/agent/extensions/system-one ~/.pi/agent/system-one/backups/pre-event-controller
+ln -s /absolute/path/to/pi-system-one ~/.pi/agent/extensions/system-one
+```
 
-| Case | Judgment | Effect |
-|---|---|---|
-| "make it better" | clear 3%, judges split on work | luna asked "what should I improve?" for about $0.001 (before the fix, opus did it) |
-| "add farewell(name)… don't run anything" | small_change 95% | luna; settle: done 97%, verified 83% |
-| stuck loop (synthetic trail) / normal test iteration | stuck 0.67 / 0.15 | escalation only on the loop |
+The backup destination must not already exist. Reload Pi or start a new session after changing the link. Source adapters stay at `~/.pi/agent/system-one/sources/s1-source`; the checkpoint contains their source in `companions/sources/`. The optional observed-cost CLI is `companions/system-one`. Runtime credentials, model catalogs, settings and transcripts do not belong in this repository.
 
-Decision-model context limits: Mammoth rejects prompts over 16k tokens
-(`MAX_STATE_CHARS` keeps under it). Clef handles 64k but took 5 s at 39k
-tokens. Luna-decisions handles 922k and took 0.7 s at 41k tokens. Confidence
-fell as context grew, so states stay focused.
+- `/s1`: current mode, worker preference, activity state, dependencies, latest decision and trace location.
+- `/s1 mode shadow`: record proposed controller effects without applying them. **Not a worker/tool sandbox.** Existing worker tool calls still run.
+- `/s1 mode live`: normal operation; this is the default on a fresh branch. Mode choices persist on the active session branch across reloads.
+- `/s1 feedback good|bad|neutral <reason>`: explicitly label the most recent intervention, or latest decision if none. Intervention identity survives reload. This is human feedback, not a model's inferred verdict.
+- `watch { action: "start", command: "…", purpose: "…" }`: run an already-authorized background command. `stop` rejects late output; `list` exposes actual watcher state. Reusing an ID advances its generation.
 
-## Not done yet
+GitHub and, in Beads workspaces, Beads feeds start with the selected virtual model. Native subagent lifecycle events update dependency state, but the native subagent owner retains its result delivery and wake. The controller does not send duplicate completion notifications.
 
-- **Context curation.** Have System One score transcript chunks for relevance,
-  so the expensive model reads less. The natural place is compaction, which
-  already invalidates the cache.
-- **Threshold tuning from outcomes.** Every action gets a hindsight label, but
-  nothing tunes thresholds from them yet (bead-i13y).
-- **Runtime state is per process.** The turn id comes from the branch, but
-  pending notes and the escalation flag don't survive a restart mid-turn.
+Human request identity comes from actual input hooks and accepted-run receipts on the active session branch, not from compacted LLM-context user roles. Pi persists a triggering user message *after* `before_agent_start`, so that boundary binds its accepted input explicitly. Legacy unattributed user entries stay marked unknown and cannot authorize autonomous prompts. Summaries cannot become human messages merely because their projection uses the user role.
 
-## In Brightbot
+## Evidence and evaluation
 
-[brightbot#541](https://github.com/brightsidehealth/brightbot/pull/541) adds
-the same idea server-side: `Supervision::SystemOne` plus a durable
-`system_one_judgments` record, used first as an opt-in screen in front of
-proactive-channel evaluation Jobs. See `docs/system-one.md` there for the
-roadmap: model per turn, done/verified for brain Jobs, standing-responsibility
-triage, and ask-before-acting.
+Private local traces live under `~/.pi/agent/system-one/traces/` (directory `0700`, files `0600`). They include:
+
+- actual events, operation identities, source-provenanced snapshots and the exact controller implementation;
+- full questions and criteria, actual bounded model inputs, raw answers, model IDs, available provider metadata, failures, usage, latency, budgets and selected capabilities;
+- inspections with source IDs and explicit truncation markers;
+- proposed, rejected, shadowed and applied effects, stable attempt IDs, worker usage/settling, subsequent input links and explicit human labels.
+
+Immutable source records, policies and implementation snapshots use content-addressed blobs rather than copying every old output into each log row. Segments rotate at 16 MiB. There is **no automatic deletion**: retention is an explicit operator action. Known credential formats and credential-named fields are redacted, but arbitrary prose can still contain secrets. Treat all traces as private conversation data. They are not uploaded by these tools. Classifier inputs still go to the configured model provider, as in the original plugin.
+
+```sh
+npm run trace -- report
+npm run trace -- events
+npm run trace -- replay <event-id> [--session=<session-id>]
+npm run trace -- export <session-id>                  # metadata only
+npm run trace -- export <session-id> --include-evidence # private full evidence
+npm run trace -- prune --days=30                      # dry run
+npm run trace -- prune --days=30 --apply               # sessions stopped first
+```
+
+Replay makes **zero network calls and executes zero worker effects**. It requires the current controller to issue the exact recorded questions and inputs; a changed policy, implementation behavior or redaction can make it fail. The captured implementation allows checking out/reconstructing the matching revision. Trace contents are never executed automatically. Interrupted network calls and incomplete trailing records are not fabricated as complete replays.
+
+```sh
+# Real classifier tokens, synthetic scenarios; never starts workers or applies effects.
+npm run evaluate -- --live
+npm run evaluate -- --live --selector=cloudflare/clef
+npm run evaluate -- --live --selector=baseten/decision-models/baseten-mammoth-27b-latest
+npm run evaluate -- --live --case=notified-async-wait
+```
+
+The evaluator loads only the LiteLLM provider extension through Pi's SDK, with no tools, no worker prompting, and explicit aggregate call/spend limits. `--provider-extension=/path/to/index.ts` selects a different installation path. Reports go to ignored `artifacts/`; exact evidence stays in private traces. Scenarios are **sanitized reconstructions**, not raw historical transcripts or human outcome measurements. See [the evaluation notes](docs/evaluation.md).
+
+## Limits and intentional changes
+
+- Normal evaluations have a 7-call / 7-depth / 12-second / $0.04 **reported** spend ceiling. A single call can overshoot the dollar ceiling; missing provider cost is explicitly unknown and the call/deadline limits remain authoritative.
+- Self-activation loops are bounded to 5 interventions per human request and 8 idle wakes/hour. Ordinary non-waking event delivery does not consume wake budget. Attempt receipts survive the session branch and restart. A crash between receipt and delivery can lose a suggestion; delivery is not exactly once.
+- Queues and held events are bounded and routine steps coalesce. This is a supervisor, not a lossless monitoring transport. Backpressure and repeated output can discard observations.
+- Output inspections are bounded. Large tool results expose distributed selectable pages; this is not arbitrary file access or a guarantee that every byte fits in a classifier request. Missing content is marked, never reported as an absent fact.
+- Old generated task snippets, automatic memory elision, synthetic human answers, probability progress meters, and model-as-ground-truth hindsight labels are not carried forward. Durable direct requests and auditable evidence replace them. Worker-context reduction is deliberately not mixed into this controller experiment; compare actual worker token/cost telemetry before reintroducing it.
+- `/summary` and the old fixed-checkpoint replay command are not registered. The original implementation and comparison viewer remain available from the checkpoint tag; the viewer's third-party `marked.min.js` was never included.
+
+## Development
+
+```sh
+npm run check          # types + controller, race, watcher, replay, adapter and real Pi SDK tests
+npm run format:check
+```
+
+Tests do not use live credentials. Live evaluation is opt-in and never runs in CI. CI owns the clean-install gate. See [architecture and failure boundaries](docs/architecture.md), [the source checkpoint](docs/checkpoint.json), and [the original research](docs/research-2026-11-13.md).
