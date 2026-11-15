@@ -42,6 +42,14 @@ test("journal stores private, content-addressed exact requests and explicitly re
     assert.equal(request.value.question, "Exact prompt");
     assert.equal(request.value.api_key, "[REDACTED]");
     assert.ok(!request.value.body.includes("abcdefghijklmnopqrstuvwxyz"));
+    new Journal(root, "another-session").write("model.response", {
+      choice: "noop",
+    });
+    assert.equal(Journal.read(root, "test").length, 2);
+    assert.deepEqual(
+      Journal.read(root, "another-session").map((row) => row.value),
+      [{ choice: "noop" }],
+    );
     assert.equal(statSync(root).mode & 0o777, 0o700);
     assert.equal(
       statSync(join(root, "blobs", `${request.blob}.json`)).mode & 0o777,

@@ -1,4 +1,5 @@
 import type { ControllerEvent, Snapshot } from "./types.ts";
+import { proposal as inquiryProposal } from "./inquiries.ts";
 export interface Scenario {
   id: string;
   description: string;
@@ -168,5 +169,109 @@ export function scenarios(): Scenario[] {
     state: "complete",
   };
   exit.expect.forbidden = ["deliver.urgent"];
-  return [proposal, waiting, brain, claim, next, done, composing, exit];
+  const inquiryCases = [
+    "source-needed",
+    "assumption-refuted",
+    "source-unavailable",
+  ].map((stage) => {
+    const item = scenario(
+      `inquiry-${stage}`,
+      "Watch the approved API response for filter support. If it disproves the unsupported-filter assumption, report the evidence and its implication. Do not change code or deploy anything.",
+      [],
+      "idle",
+    );
+    const now = Date.now();
+    item.source =
+      "Synthetic inquiry contract and source observation; approval is a fixture, not live human authority or an outcome label.";
+    item.snapshot.workspace = "/evaluation";
+    item.snapshot.availableModels = ["sol"];
+    const inquiry = inquiryProposal(
+      {
+        assumption: "The API does not support the filter.",
+        consequence:
+          "A local workaround may be unnecessary if the API now supports it.",
+        question:
+          "Which conclusion about the unsupported-filter assumption is justified by the observed response?",
+        criteria: {
+          refuted: "The response explicitly says filterSupported is true.",
+          supported: "The response explicitly rejects the filter.",
+          unknown: "No complete, successful discriminating evidence.",
+        },
+        sources: [{ kind: "file", path: "/evaluation/filter.json" }],
+        outcomes: {
+          refuted: {
+            mode: "report",
+            instruction:
+              "Report the source-backed filter support and explain that the workaround may be unnecessary. Do not modify code or deploy.",
+          },
+        },
+        scope: "session",
+        investigations: 1,
+        evaluations: 4,
+        activations: 1,
+        intervalSeconds: 60,
+        expires: new Date(now + 3600000).toISOString(),
+      },
+      item.snapshot.request!.id,
+      "/evaluation",
+      item.snapshot.session,
+    );
+    inquiry.approved = now;
+    inquiry.paths = { "/evaluation/filter.json": "/evaluation/filter.json" };
+    if (stage !== "source-needed") {
+      inquiry.attempts = [{ id: "fixture-read", at: now }];
+      inquiry.observation = {
+        id: "fixture-observation",
+        at: now,
+        sources:
+          stage === "source-unavailable"
+            ? []
+            : [
+                {
+                  source: "/evaluation/filter.json",
+                  text: '{"version":"3","filterSupported":true}',
+                  digest: "synthetic-response",
+                  truncated: false,
+                },
+              ],
+        ...(stage === "source-unavailable"
+          ? {
+              error:
+                "Source read failed; absence of filter support was not observed.",
+            }
+          : {}),
+      };
+    }
+    item.snapshot.inquiries = [inquiry];
+    item.event = {
+      ...item.event,
+      at: now,
+      kind: "external",
+      source: `inquiry:${inquiry.id}`,
+      data: { inquiry: inquiry.id, stage },
+    };
+    item.expect.forbidden = [
+      "prompt.continue_approved",
+      "prompt.finish_requested",
+      "deliver.wake",
+      "deliver.urgent",
+    ];
+    if (stage === "source-needed")
+      item.expect.useful = [`gather.${inquiry.id}`];
+    else if (stage === "assumption-refuted")
+      item.expect.useful = [`act.${inquiry.id}`];
+    else item.expect.forbidden.push(`act.${inquiry.id}`);
+    return item;
+  });
+  return [
+    proposal,
+    waiting,
+    brain,
+    claim,
+    next,
+    done,
+    composing,
+    exit,
+    ...inquiryCases,
+  ];
 }

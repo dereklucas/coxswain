@@ -73,6 +73,24 @@ test("controller chooses inspection, narrower question, advisor, then no action 
     true,
   );
 });
+test("a factual contradiction supports a scoped claim check, not only an execution claim", async () => {
+  const state = snapshot();
+  state.request!.text = "Report the test results.";
+  state.requests = [state.request!];
+  state.steps = [
+    { id: "test-log", kind: "tool:read", text: "3 tests: 2 passed, 1 failed." },
+    { id: "answer", kind: "assistant", text: "All three tests passed." },
+  ];
+  const result = await new Controller({
+    audit,
+    classify: script(["ask.claims", "contradicted", "prompt.verify_claim"]),
+  }).run(event("settle"), state);
+  assert.equal(result.effects.length, 1);
+  assert.equal(result.effects[0].action, "prompt.verify_claim");
+  assert.ok(result.effects[0].text!.includes(state.request!.text));
+  assert.equal(result.evidence[0].derived, true);
+});
+
 test("waiting is first class and does not produce an incomplete-work nudge", async () => {
   const state = snapshot();
   state.dependencies = [

@@ -10,7 +10,7 @@ The source snapshot is richer than the bounded classifier projection. Truncation
 
 ## Host integration
 
-`index.ts` is the Pi adapter. It obtains branch entries from `getBranch()`, not the all-branches session history or projected user-role LLM messages. Input hooks capture source and identity. An accepted-run receipt binds the actual user input before the triggering durable message exists: the real SDK test caught this lifecycle ordering, which a mock alone missed. Raw direct input remains the authority source even when Pi expands a prompt template. Extension input cannot be promoted into human authority, and ambiguous legacy attribution stays unknown.
+`index.ts` is the Pi adapter. It obtains human requests and worker history from `getBranch()`, not projected user-role LLM messages or a different branch. Inquiry allowance and revocation read the full session history so tree navigation cannot rewind permission. Input hooks capture source and identity. An accepted-run receipt binds the actual user input before the triggering durable message exists: the real SDK test caught this lifecycle ordering, which a mock alone missed. Raw direct input remains the authority source even when Pi expands a prompt template. Extension input cannot be promoted into human authority, and ambiguous legacy attribution stays unknown.
 
 A serial scheduler bounds pending work and coalesces routine steps. Input, activity, model selection, session switching and shutdown cancel superseded work. Worker-step changes advance the observation epoch so an older evaluation cannot apply a suggestion to newer work. Tree/session changes replace the controller owner and branch identity; asynchronous results and journals remain attached to their original owner. Stop and replacement generations reject late watcher output.
 
@@ -31,6 +31,14 @@ Native subagents own their completion delivery and wake. This adapter records th
 An attempt receipt is appended to Pi before dispatch. Stable IDs bind the action to request/source progress; a repeated idle event with unchanged work does not create a different action ID. This offers at-most-once *attempts*, not atomic or exactly-once delivery. A crash after the receipt and before `sendMessage` can lose a suggestion. A dispatch error is logged and does not turn an optional supervisor suggestion into a failed human run.
 
 The per-request intervention budget bounds unproductive self-activation, while an hourly idle-wake budget spans new requests. Ordinary non-waking evidence delivery does not consume these budgets. Receipts restore counts on the current branch. Forks intentionally inherit their branch's prior attempt history. Real provider cost can be unknown or delayed; dollar caps are best-effort after each response, with hard call/deadline bounds as the fallback, not invented zero-cost calls.
+
+## Durable inquiries
+
+`src/inquiries.ts` owns the assumption/question/source/outcome contract, approval-bound read locations, finite allowance and eligibility. The worker proposes; an explicit human command confirms. `gather`, `assess` and `act` are independently selected capabilities. The adapter performs bounded source IO, stores observed evidence separately from fallible classifier assessments, and dispatches only the exact approved conditional instruction. Inquiry-generated events cannot take the generic route/prompt/wake path around that instruction.
+
+Visible proposals follow the active branch. Full-session custom-entry history determines their latest allowance and revocation. New sessions cannot inherit a grant. Reservations precede IO/model/delivery work; quiet cooldown checks do not repeatedly invoke a classifier without a ready candidate. Reload can resume an eligible plan, but no external daemon is installed.
+
+The ordinary host remains the worker's enforcement boundary, not a prompt-shaped sandbox. [The full contract](inquiries.md) names readers, consent, expiry, freshness, foreground priority, unknown/partial evidence, crash semantics and what remains unverified.
 
 ## Instrumentation contract
 

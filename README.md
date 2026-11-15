@@ -11,6 +11,7 @@ Pi emits a request, worker step, completion boundary, background event, or idle 
 - inspect direct human history, expanded steps, a selected output page, dependencies, receipts, or the event;
 - ask a narrower progress, completion, claim, authority, ambiguity, next-step, or event question;
 - select a question for an independent advisor, preserving disagreement rather than averaging it away;
+- collect approved file/HTTPS evidence to test a consequential assumption, assess it, and select a human-approved conditional outcome;
 - route the next worker request to an available catalog model;
 - choose a bounded worker suggestion or deliver a background result;
 - wait, hold for the next real turn, or do nothing.
@@ -18,6 +19,14 @@ Pi emits a request, worker step, completion boundary, background event, or idle 
 There is **no mandatory inspect → assess → intervene sequence**. The same controller handles all events; capabilities are a library, not a workflow. Recursive calls must change evidence, question, or advisor. Repeated unchanged questions stop the evaluation. Models never get arbitrary shell execution, new permissions, or a way to answer as the human.
 
 Code owns identity, actual input provenance, operation generations, cancellation, branch scope, at-most-once attempt receipts, and budgets. Models decide relevance and whether work can usefully proceed. A running feed does not mechanically forbid unrelated authorized work. A command exit is not inherently urgent, a proposal is not an execution claim, and an unfinished project is not permission to start something new.
+
+## Assumptions, active investigation and conditional delegation
+
+The worker can propose an `inquiry`: an assumption, why it matters, a question, exact evidence sources, finite effort, and optional answer-dependent instructions. `/s1 approve <id>` requires human confirmation of that exact scope. The controller then chooses when gathering is worth doing and whether the resulting evidence supports an approved outcome. It performs real bounded reads, not another generic “go investigate” nudge.
+
+Request-scoped inquiries stop on a new human request; session-scoped inquiries can continue while the foreground worker is idle. Neither overrides composing. Allowances, observations, conditional attempts and revocation survive reload; tree navigation cannot rewind them, and a copied new session does not inherit spending permission. Noop evaluations spend a finite allowance too. This works while Pi is open, not as a daemon.
+
+See [inquiry contracts, approval, examples and limits](docs/inquiries.md). Ordinary worker tools/permissions remain unchanged; conditional work is not a new sandbox.
 
 ## Typing is not idleness
 
@@ -47,7 +56,9 @@ ln -s /absolute/path/to/pi-system-one ~/.pi/agent/extensions/system-one
 
 The backup destination must not already exist. Reload Pi or start a new session after changing the link. Source adapters stay at `~/.pi/agent/system-one/sources/s1-source`; the checkpoint contains their source in `companions/sources/`. The optional observed-cost CLI is `companions/system-one`. Runtime credentials, model catalogs, settings and transcripts do not belong in this repository.
 
-- `/s1`: current mode, worker preference, activity state, dependencies, latest decision and trace location.
+- `/s1`: current mode, worker preference, activity state, dependencies, inquiries, latest decision and trace location.
+- `inquiry { action: "propose", spec: ... }`: propose assumption-led fact-finding and optional conditional work; no collection or activation before approval.
+- `/s1 inquiries`, `/s1 approve <id>`, `/s1 revoke <id>`: inspect, explicitly approve or stop an inquiry. Approval currently needs interactive Pi, not an unverified RPC assertion.
 - `/s1 mode shadow`: record proposed controller effects without applying them. **Not a worker/tool sandbox.** Existing worker tool calls still run.
 - `/s1 mode live`: normal operation; this is the default on a fresh branch. Mode choices persist on the active session branch across reloads.
 - `/s1 feedback good|bad|neutral <reason>`: explicitly label the most recent intervention, or latest decision if none. Intervention identity survives reload. This is human feedback, not a model's inferred verdict.

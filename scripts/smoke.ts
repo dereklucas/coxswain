@@ -12,7 +12,7 @@ import systemOne from "../index.ts";
 
 if (!process.argv.includes("--live"))
   throw new Error(
-    "Pass --live to spend real classifier and worker tokens. Tools and standing sources are disabled.",
+    "Pass --live to spend real classifier and worker tokens. Only inquiry is enabled; standing sources are disabled and the prompt forbids tool use.",
   );
 const settingsManager = SettingsManager.inMemory({
   packages: [],
@@ -47,7 +47,7 @@ const { session } = await createAgentSession({
   settingsManager,
   resourceLoader: loader,
   sessionManager: SessionManager.inMemory(),
-  noTools: "all",
+  tools: ["inquiry"],
 });
 const errors: unknown[] = [];
 const timer = setTimeout(() => {
@@ -74,7 +74,7 @@ try {
     requests,
     errors,
     tools: session.getActiveToolNames(),
-    kind: "live-classifier-and-worker-integration-smoke-not-a-usefulness-test",
+    kind: "live-classifier-worker-and-inquiry-tool-schema-smoke-not-a-usefulness-test",
   };
   mkdirSync("artifacts", { recursive: true });
   writeFileSync(
@@ -87,7 +87,8 @@ try {
     errors.length ||
     text?.trim() !== "ready" ||
     requests !== 1 ||
-    session.getActiveToolNames().length
+    session.getActiveToolNames().length !== 1 ||
+    !session.getActiveToolNames().includes("inquiry")
   )
     process.exitCode = 1;
 } finally {

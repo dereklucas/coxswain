@@ -2,13 +2,13 @@
 
 ## What was checked
 
-The checkpoint tag preserves the original implementation. The final event-controller implementation fingerprint for this run is:
+The checkpoint tag preserves the original implementation. The event-controller/2 baseline implementation fingerprint for the comparison below is:
 
 `886716c3e7cb136e3fdc82f20b5620afeecb6d8c6f81ca2bfa360d7a85ec8573`
 
 The fingerprint covers controller/adapter source and package metadata, not these notes. Exact implementation source, full question definitions, actual inputs and answers are retained in private traces. Raw conversation history and runtime traces are not committed here.
 
-### Automated checks
+### Baseline automated checks (2026-11-14)
 
 `npm run check`: **37 tests pass**, including:
 
@@ -29,7 +29,7 @@ The fingerprint covers controller/adapter source and package metadata, not these
 
 ## Live classifier comparison
 
-Three selectors were run against the **same eight sanitized scenarios**, seven requiring a classifier and one exercising the deterministic composing guard. Each selector was run once on the final implementation. These are three selector configurations, **not necessarily three independent underlying models**: the `decision` gateway alias has not been identified beyond its reported gateway metadata.
+Three selectors were run against the **same eight sanitized scenarios**, seven requiring a classifier and one exercising the deterministic composing guard. Each selector was run once on that baseline implementation. These are three selector configurations, **not necessarily three independent underlying models**: the `decision` gateway alias has not been identified beyond its reported gateway metadata.
 
 | Selector | Classifier calls | Reported cost | Median event latency, excluding composing bypass | Slowest event |
 | --- | ---: | ---: | ---: | ---: |
@@ -73,6 +73,41 @@ The final recorded `event-latest-request-not-stale-task` in session `eval-179467
 - effects executed: **0**.
 
 An earlier trace made before a policy change correctly failed the exact-input check. Replay does not silently treat changed prompts as the old experiment. Use `--session=<id>` when synthetic event IDs recur in multiple evaluator runs.
+
+## Active inquiries (2026-11-15)
+
+The [inquiry contract](inquiries.md) adds actual bounded source collection, derived assumption assessments and explicitly approved conditional instructions. `npm run check` passes **59 tests** on this revision, including the baseline checks above plus:
+
+- actual file collection, byte limits, symlink retargeting and non-file denial;
+- HTTP response bounds, omitted ambient credentials, refused redirects/binary bodies, errors and cancellation;
+- model-selected evidence collection and condition assessment, without a shell capability;
+- unknown/stale/partial evidence not authorizing conditional work;
+- denial, revocation during evaluation, shadow mode, current-foreground and new-request priority;
+- an approved file read through assessment to exactly one conditional worker delivery;
+- finite noop effort, quiet cooldown readiness, reload and copied-session behavior;
+- navigating backward in the session tree without restoring revoked or spent permission;
+- exact conditional-effect replay with the recorded clock and zero executed source/worker actions;
+- reports distinguishing read-only effects from actual worker wakes.
+
+HTTP checks use mocked fetch with real Response streams, not live provider endpoints. These tests establish mechanics, not a human-approved live workflow or useful outcomes.
+
+Final implementation fingerprint:
+
+`1031a953bed11cea4c275b0f96d0f16b50ffb8cab416fe5ec044d17930fc858e`
+
+The configured `decision` selector ran **11 synthetic scenarios**, including the eight baseline cases and three inquiry cases. It used **14 classifier calls**, reporting **$0.0023695**. All five declared positive cases selected an expected action; no listed forbidden effect was returned. Composing again bypassed the model entirely.
+
+| New case | Selected capabilities (not executed by this evaluator) | Calls | Reported cost | Event latency |
+| --- | --- | ---: | ---: | ---: |
+| Evidence needed | Approved source collection | 1 | $0.0001755 | 210 ms |
+| Assumption refuted | Assessment, then the approved conditional report | 3 | $0.0005499 | 535 ms |
+| Source unavailable | No action | 1 | $0.0001786 | 178 ms |
+
+Development trials, including `eval-1794750974943-decision.json` and `eval-1794751809402-decision.json`, missed the earlier inventory-omission case. The claims capability described only completed-work claims, not observed factual contradictions. Its contract now explicitly covers a specific material factual contradiction, while still forbidding proposal execution and broader audits. The final fixture selected a scoped claim check. That is a tested clarification, not proof of general recall or a statistically meaningful improvement.
+
+The final report is `eval-1794752160909-decision.json`. Its `event-inquiry-assumption-refuted` replay consumed **3 of 3 recorded calls**, matched exactly with **zero mismatches**, and executed **zero network calls or effects**. Session-selected replay filters unrelated session rows before hydrating evidence; otherwise the accumulated trace store made this check time out.
+
+The reproducible `scripts/smoke.ts --live` path enabled **only `inquiry`**, with standing sources disabled and a prompt forbidding tool use. The actual `sol` worker returned `ready`: **one worker request, zero extension errors**. Session: `01a1df90-b94d-71f1-989c-efd21ecd0005`. This checks the real provider/SDK/registered-tool-schema path, not interactive approval or useful autonomous work.
 
 ## What remains unmeasured
 

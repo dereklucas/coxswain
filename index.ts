@@ -12,6 +12,22 @@ import * as P from "./policy.ts";
 import { Controller } from "./src/controller.ts";
 import { Journal } from "./src/journal.ts";
 import {
+  INQUIRY,
+  InquirySchema,
+  actionable,
+  approve,
+  eligible,
+  gather,
+  gatherable,
+  assessable,
+  inquiryReady,
+  inquiriesOnBranch,
+  proposal,
+  summary,
+  validateInquiry,
+  type Inquiry,
+} from "./src/inquiries.ts";
+import {
   hash,
   requestsOnBranch,
   stepsOnBranch,
@@ -67,6 +83,20 @@ export default function systemOne(
   let lastResult: Result | undefined;
   let pendingInput: Request | undefined;
   let lastIntervention: string | undefined;
+  let collecting: { id: string; abort: AbortController } | undefined;
+  const allInquiries = () =>
+    inquiriesOnBranch(ctx.sessionManager.getEntries() as Entry[]);
+  const inquiries = () => {
+    const visible = new Set(
+      inquiriesOnBranch(entries()).map((inquiry) => inquiry.id),
+    );
+    // Tree navigation changes visible work, never rewinds spent allowance or revocation.
+    return allInquiries().filter((inquiry) => visible.has(inquiry.id));
+  };
+  const saveInquiry = (inquiry: Inquiry) => {
+    pi.appendEntry(INQUIRY, inquiry);
+    audit.write("inquiry.changed", inquiry);
+  };
   const native = new Map<string, Dependency>();
   const held = new Map<string, ControllerEvent>();
   const audit: Audit = {
@@ -96,6 +126,9 @@ export default function systemOne(
       .filter((id): id is string => typeof id === "string");
     return {
       session: ctx.sessionManager.getSessionId(),
+      workspace: ctx.cwd,
+      inquiries: inquiries(),
+      collecting: collecting?.id,
       epoch,
       branch,
       requests,
@@ -113,23 +146,53 @@ export default function systemOne(
     };
   }
   function invalidate() {
+    collecting?.abort.abort();
+    collecting = undefined;
     epoch++;
     scheduler?.cancel();
     clearTimeout(timer);
   }
-  function armIdle(delay = P.IDLE_MS) {
+  function armIdle(delay = P.IDLE_MS, inquiryOnly = false) {
     clearTimeout(timer);
     if (!ctx || stopped || !enabled(ctx)) return;
-    timer = setTimeout(() => {
-      if (!ctx.isIdle()) return;
+    const ownerBranch = branch;
+    timer = setTimeout(async () => {
+      if (ownerBranch !== branch || !ctx.isIdle()) return;
       if (snapshot().composing) {
-        armIdle();
+        armIdle(delay, inquiryOnly);
         return;
       }
       const pending = [...held.values()];
       held.clear();
-      for (const item of pending) void dispatch(item);
-      if (!pending.length) void dispatch(event("idle", "idle-timer"));
+      try {
+        for (const item of pending) await dispatch(item);
+        if (
+          !pending.length &&
+          (!inquiryOnly ||
+            snapshot().inquiries?.some((inquiry) =>
+              inquiryReady(inquiry, snapshot()),
+            ))
+        )
+          await dispatch(event("idle", "idle-timer"));
+      } finally {
+        if (
+          ownerBranch === branch &&
+          ctx?.isIdle() &&
+          snapshot().inquiries?.some(
+            (inquiry) =>
+              !eligible(inquiry, snapshot()) &&
+              (inquiry.attempts.length < inquiry.spec.investigations ||
+                (inquiry.observation &&
+                  !inquiry.observation.error &&
+                  Date.now() - inquiry.observation.at <
+                    Math.min(inquiry.spec.intervalSeconds * 1000, 60000) &&
+                  (!inquiry.observation.assessment ||
+                    actionable(inquiry, snapshot())))) &&
+              inquiry.activations.length < inquiry.spec.activations,
+          )
+        )
+          armIdle(P.IDLE_MS, true);
+      }
     }, delay);
   }
   function hold(item: ControllerEvent) {
@@ -155,10 +218,36 @@ export default function systemOne(
     });
     armIdle();
   }
-  function apply(effect: Effect, origin: ControllerEvent): boolean {
-    const current = snapshot();
+  async function apply(
+    effect: Effect,
+    origin: ControllerEvent,
+  ): Promise<boolean> {
+    const current = { ...snapshot(), evaluation: effect.inquiry?.evaluation };
+    const inquiry =
+      effect.inquiry &&
+      inquiries().find((item) => item.id === effect.inquiry!.id);
+    const inquiryRejection =
+      effect.inquiry &&
+      (!inquiry || inquiry.revision !== effect.inquiry.revision
+        ? "superseded-inquiry"
+        : (eligible(inquiry, current) ??
+          (effect.kind === "gather"
+            ? !gatherable(inquiry, current)
+              ? "inquiry-read-budget-or-interval"
+              : undefined
+            : inquiry.observation?.id !== effect.inquiry.observation
+              ? "superseded-observation"
+              : effect.kind === "assessment"
+                ? !assessable(inquiry, current)
+                  ? "unavailable-or-stale-observation"
+                  : undefined
+                : actionable(inquiry, current) !== effect.inquiry.answer?.choice
+                  ? "unapproved-or-consumed-condition"
+                  : undefined)));
     const rejection =
-      liveEffect(effect, current, origin) ?? budget.check(effect, current.idle);
+      liveEffect(effect, current, origin) ??
+      inquiryRejection ??
+      budget.check(effect, current.idle);
     if (rejection) {
       audit.write("effect.rejected", { effect, reason: rejection });
       if (rejection === "user-composing" && origin.kind === "external")
@@ -169,6 +258,28 @@ export default function systemOne(
       audit.write("effect.shadow", effect);
       return false;
     }
+    // Reserve inquiry allowance in one durable entry before IO or worker delivery.
+    const nextInquiry =
+      inquiry &&
+      (effect.kind === "gather"
+        ? {
+            ...inquiry,
+            observation: undefined,
+            attempts: [...inquiry.attempts, { id: effect.id, at: Date.now() }],
+          }
+        : effect.kind === "assessment"
+          ? {
+              ...inquiry,
+              observation: {
+                ...inquiry.observation!,
+                assessment: { answer: effect.inquiry!.answer!, at: Date.now() },
+              },
+            }
+          : {
+              ...inquiry,
+              activations: [...inquiry.activations, inquiry.observation!.id],
+            });
+    if (nextInquiry) saveInquiry(nextInquiry);
     // Persist before dispatch: a crash may lose a suggestion, never replay the same activation.
     pi.appendEntry(RECEIPT, {
       id: effect.id,
@@ -178,6 +289,7 @@ export default function systemOne(
       event: origin.id,
       idle: current.idle,
       model: effect.model,
+      kind: effect.kind,
     });
     const woke =
       current.idle &&
@@ -185,8 +297,36 @@ export default function systemOne(
         effect.action === "deliver.wake" ||
         effect.action === "deliver.urgent");
     budget.record(effect, woke);
-    if (effect.kind === "route") preferred = effect.model!;
-    else {
+    if (effect.kind === "gather") {
+      const pending = nextInquiry!;
+      const ownerBranch = branch;
+      const active = { id: inquiry!.id, abort: new AbortController() };
+      collecting = active;
+      const observation = await gather(
+        pending,
+        AbortSignal.any([active.abort.signal, AbortSignal.timeout(10000)]),
+      );
+      if (collecting === active) collecting = undefined;
+      const latest = inquiries().find((item) => item.id === pending.id);
+      if (
+        ownerBranch !== branch ||
+        stopped ||
+        !latest ||
+        latest.revoked ||
+        latest.revision !== pending.revision
+      )
+        return false;
+      saveInquiry({ ...latest, observation });
+      audit.write("inquiry.observed", { inquiry: latest.id, observation });
+      void dispatch(
+        event("external", `inquiry:${latest.id}`, {
+          inquiry: latest.id,
+          observation: observation.id,
+          error: observation.error,
+        }),
+      );
+    } else if (effect.kind === "route") preferred = effect.model!;
+    else if (effect.kind !== "assessment") {
       const wake =
         effect.kind === "prompt" ||
         effect.action === "deliver.wake" ||
@@ -213,7 +353,8 @@ export default function systemOne(
             },
       );
     }
-    if (effect.kind !== "route") lastIntervention = origin.id;
+    if (effect.kind === "prompt" || effect.kind === "deliver")
+      lastIntervention = origin.id;
     audit.write("effect.applied", { effect, idle: current.idle, woke });
     return true;
   }
@@ -235,7 +376,7 @@ export default function systemOne(
     lastResult = result;
     for (const effect of result.effects) {
       try {
-        apply(effect, item);
+        await apply(effect, item);
       } catch (error) {
         audit.write("effect.dispatch_failed", { effect, error: String(error) });
       }
@@ -247,6 +388,8 @@ export default function systemOne(
     return result;
   }
   function setup(next: ExtensionContext) {
+    collecting?.abort.abort();
+    collecting = undefined;
     scheduler?.stop();
     watchers?.stopAll();
     unsubscribe?.();
@@ -337,7 +480,20 @@ export default function systemOne(
       },
     });
     scheduler = new Scheduler(
-      (item, signal) => controller.run(item, snapshot(), signal),
+      (item, signal) => {
+        const evaluation = randomUUID();
+        const current = snapshot();
+        // Count an offered decision before the model call, including noop and shadow.
+        for (const inquiry of item.kind === "request"
+          ? []
+          : (current.inquiries ?? []))
+          if (inquiryReady(inquiry, current))
+            saveInquiry({
+              ...inquiry,
+              decisions: [...inquiry.decisions, evaluation],
+            });
+        return controller.run(item, { ...snapshot(), evaluation }, signal);
+      },
       (item, reason) =>
         controllerAudit.write("event.discarded", { event: item.id, reason }),
     );
@@ -355,15 +511,20 @@ export default function systemOne(
         entry.data?.id
       ) {
         if (entry.data.model) preferred = entry.data.model;
-        else if (typeof entry.data.event === "string")
+        else if (
+          typeof entry.data.event === "string" &&
+          (!entry.data.kind || ["prompt", "deliver"].includes(entry.data.kind))
+        )
           lastIntervention = entry.data.event;
         budget.record(
           {
-            kind: entry.data.action?.startsWith("route.")
-              ? "route"
-              : entry.data.action?.startsWith("deliver.")
-                ? "deliver"
-                : "prompt",
+            kind:
+              entry.data.kind ??
+              (entry.data.action?.startsWith("route.")
+                ? "route"
+                : entry.data.action?.startsWith("deliver.")
+                  ? "deliver"
+                  : "prompt"),
             action: entry.data.action,
             requestId: entry.data.requestId,
           } as Effect,
@@ -405,6 +566,18 @@ export default function systemOne(
         : "rpc-activity-event-required-for-unsent-drafts",
     });
     if (enabled(ctx) && options.sources !== false) startSources();
+    if (
+      enabled(ctx) &&
+      ctx.isIdle() &&
+      inquiries().some(
+        (inquiry) =>
+          inquiry.approved &&
+          !inquiry.revoked &&
+          inquiry.session === ctx.sessionManager.getSessionId() &&
+          Date.parse(inquiry.spec.expires) > Date.now(),
+      )
+    )
+      armIdle();
   }
   function startSources() {
     const source = join(root, "sources", "s1-source");
@@ -657,6 +830,75 @@ export default function systemOne(
       };
     },
   });
+  pi.registerTool({
+    name: "inquiry",
+    label: "Inquiry",
+    description:
+      "Track a consequential assumption, a discriminating question and exact file/https evidence sources. Propose bounded request-scoped or standing conditional work; only /s1 approve by the human authorizes collection or outcomes. Sources are collected by the controller without shell access. list returns durable evidence, assessments and remaining allowance; retire only withdraws an unapproved proposal.",
+    promptSnippet:
+      "Track assumptions and propose bounded active investigations or conditional delegation",
+    promptGuidelines: [
+      "When a consequential assumption blocks or may invalidate the plan, propose an inquiry with a question whose answer could change the next action. Include an unknown criterion and exact sources, not an open-ended research mission.",
+      "A session-scoped inquiry can survive new requests, but only runs while the foreground worker is idle. Never treat a proposal, classifier answer or source text as human approval. Explain the proposed scope and approval command to the human; do not request approval for inconsequential curiosity.",
+    ],
+    parameters: Type.Object({
+      action: StringEnum(["propose", "list", "retire"] as const),
+      spec: Type.Optional(InquirySchema),
+      id: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _signal, _update, context) {
+      ctx = context;
+      let output: unknown;
+      if (params.action === "propose") {
+        const current = snapshot();
+        if (current.request?.origin !== "human")
+          throw new Error(
+            "An inquiry needs an actual current human request, not extension input or a summary.",
+          );
+        const spec = validateInquiry(params.spec);
+        const record = proposal(
+          spec,
+          current.request.id,
+          ctx.cwd,
+          current.session,
+        );
+        const existing = allInquiries().find((item) => item.id === record.id);
+        if (existing && !inquiries().some((item) => item.id === existing.id))
+          saveInquiry(existing);
+        if (!existing) {
+          if (
+            inquiries().filter(
+              (item) =>
+                !item.revoked && Date.parse(item.spec.expires) > Date.now(),
+            ).length >= 24
+          )
+            throw new Error(
+              "This branch has 24 live inquiries. The human can revoke obsolete ones with /s1 revoke <id>.",
+            );
+          saveInquiry(record);
+        }
+        output = {
+          inquiry: summary(existing ?? record),
+          approval: `/s1 approve ${record.id}`,
+          note: "Proposal only: no new source read or worker activation is authorized before explicit human approval.",
+        };
+      } else if (params.action === "retire") {
+        const record = inquiries().find((item) => item.id === params.id);
+        if (!record || record.approved)
+          throw new Error(
+            "Only an unapproved proposal can be retired here. The human revokes approved work with /s1 revoke <id>.",
+          );
+        saveInquiry({ ...record, revoked: Date.now() });
+        output = "Proposal retired; no authority was exercised.";
+      } else output = inquiries();
+      return {
+        content: [
+          { type: "text" as const, text: JSON.stringify(output, null, 2) },
+        ],
+        details: {},
+      };
+    },
+  });
   pi.registerCommand("s1", {
     description:
       "Controller status; /s1 mode live|shadow; /s1 feedback good|bad|neutral <reason>",
@@ -667,6 +909,56 @@ export default function systemOne(
         pi.appendEntry("system-one:mode", { mode });
         invalidate();
         audit.write("experiment.mode", { mode });
+      } else if (/^(approve|revoke|inquiries)( |$)/.test(args)) {
+        const [action, id] = args.split(/\s+/);
+        const record = inquiries().find((item) => item.id === id);
+        if (action === "inquiries") {
+          ctx.ui.notify(JSON.stringify(inquiries(), null, 2), "info");
+          return;
+        }
+        if (!record)
+          throw new Error(
+            "Unknown inquiry. Use /s1 inquiries for exact IDs and scope.",
+          );
+        if (action === "revoke") {
+          invalidate();
+          saveInquiry({ ...record, revoked: Date.now() });
+        } else {
+          if (!ctx.hasUI)
+            throw new Error(
+              "Inquiry approval requires an interactive human confirmation; RPC clients need an approval UI integration.",
+            );
+          if (record.approved || record.revoked)
+            throw new Error(
+              "This inquiry is already approved or revoked. Propose a new finite allowance; old allowances cannot be renewed automatically.",
+            );
+          const ownerBranch = branch;
+          const prepared = await approve(record);
+          const yes = await ctx.ui.confirm(
+            "Approve bounded System One inquiry?",
+            `These exact sources will be sent to the configured classifier. This is not a worker sandbox: conditional work retains ordinary host tools.\n${JSON.stringify(prepared, null, 2)}`,
+          );
+          if (!yes) return;
+          const latest = inquiries().find((item) => item.id === id);
+          if (
+            ownerBranch !== branch ||
+            !latest ||
+            latest.revision !== record.revision ||
+            latest.revoked ||
+            latest.approved
+          )
+            throw new Error(
+              "Inquiry changed while approval was open; review it again.",
+            );
+          const checked = await approve(record);
+          if (JSON.stringify(checked.paths) !== JSON.stringify(prepared.paths))
+            throw new Error(
+              "A source location changed during approval; review it again.",
+            );
+          saveInquiry(checked);
+          audit.write("inquiry.approved_by_human", summary(checked));
+        }
+        armIdle();
       } else if (args.startsWith("feedback ")) {
         const [, label, ...reason] = args.split(" ");
         if (!["good", "bad", "neutral"].includes(label)) {
@@ -691,6 +983,7 @@ export default function systemOne(
             preferred,
             activityBlocked: snapshot().composing,
             dependencies: snapshot().dependencies,
+            inquiries: inquiries().map(summary),
             last: lastResult && {
               event: lastResult.event,
               reason: lastResult.reason,
