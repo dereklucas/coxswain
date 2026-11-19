@@ -19,6 +19,10 @@ export interface Entry {
   data?: any;
   message?: any;
   timestamp?: string;
+  kind?: string;
+  provider?: string;
+  model?: string;
+  usage?: any;
 }
 export interface InputReceipt {
   id?: string;
@@ -134,7 +138,7 @@ export function compactSnapshot(
   snapshot: Snapshot,
   maxChars: number,
 ): Record<string, unknown> {
-  const { requests, steps, inquiries, ...rest } = snapshot;
+  const { requests, steps, inquiries, cache, ...rest } = snapshot;
   const request = snapshot.request;
   const budget = Math.max(1000, maxChars - JSON.stringify(rest).length - 2000);
   return {

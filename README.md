@@ -66,6 +66,10 @@ The backup destination must not already exist. Reload Pi or start a new session 
 
 GitHub and, in Beads workspaces, Beads feeds start with the selected virtual model. Native subagent lifecycle events update dependency state, but the native subagent owner retains its result delivery and wake. The controller does not send duplicate completion notifications.
 
+Worker selection is cost-sensitive. Sol is the default for engineering, investigation and design. Fable is reserved for an explicit request to use it as the worker or a concrete reasoning problem Sol could not resolve. On a new request, the controller should return routine follow-up work to a cheaper worker rather than preserve an inherited Fable selection for its warm cache alone. This is model guidance, not a hard spending cap. Run `/reload` in each open session to load policy changes; already-running sessions keep their loaded policy until reloaded.
+
+Routing receives a separate bounded `cache` summary from the active branch: latest usage and age per inventory model, totals for its last eight worker/cache-warming observations, approximate current context tokens, model context limits, catalog retention options and catalog USD rates per million tokens (including declared tiers). It is rebuilt from session entries, so reload and tree navigation do not mix abandoned branches or lose recorded warming. Prompt/context edits since a model's last use are flagged. Missing usage or prices remain unknown. These are observed costs and reuse signals, not a cache-residency query, an expiry timer, a next-request price quote or guaranteed savings. Collection makes no extra network or model calls.
+
 Human request identity comes from actual input hooks and accepted-run receipts on the active session branch, not from compacted LLM-context user roles. Pi persists a triggering user message *after* `before_agent_start`, so that boundary binds its accepted input explicitly. Legacy unattributed user entries stay marked unknown and cannot authorize autonomous prompts. Summaries cannot become human messages merely because their projection uses the user role.
 
 ## Evidence and evaluation

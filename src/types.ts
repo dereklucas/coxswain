@@ -1,4 +1,5 @@
 import type { Inquiry } from "./inquiries.ts";
+import type { CacheSnapshot } from "./cache.ts";
 
 export type Question = {
   type: "choice";
@@ -62,6 +63,7 @@ export interface Snapshot {
   collecting?: string;
   workspace?: string;
   inquiries?: Inquiry[];
+  cache?: CacheSnapshot;
 }
 export type EventKind =
   "request" | "step" | "settle" | "idle" | "external" | "dependency" | "retry";

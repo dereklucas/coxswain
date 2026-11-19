@@ -29,6 +29,7 @@ function harness(answers: string[]) {
     hasUI: true,
     model: { provider: "s1", id: "auto" },
     isIdle: () => false,
+    getContextUsage: () => ({ tokens: 32000 }),
     sessionManager: {
       getBranch: () => entries,
       getEntries: () => entries,
