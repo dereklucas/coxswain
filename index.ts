@@ -11,6 +11,7 @@ import { Type } from "typebox";
 import * as P from "./policy.ts";
 import { Controller } from "./src/controller.ts";
 import { Journal } from "./src/journal.ts";
+import { cacheSnapshot } from "./src/cache.ts";
 import {
   INQUIRY,
   InquirySchema,
@@ -124,6 +125,10 @@ export default function systemOne(
       .filter((e) => e.type === "custom" && e.customType === RECEIPT)
       .map((e) => e.data?.id)
       .filter((id): id is string => typeof id === "string");
+    const models = Object.keys(P.MODELS).flatMap((id) => {
+      const model = ctx.modelRegistry.find(P.PROVIDER, id);
+      return model ? [model] : [];
+    });
     return {
       session: ctx.sessionManager.getSessionId(),
       workspace: ctx.cwd,
@@ -140,9 +145,8 @@ export default function systemOne(
       composing: activity.blocked(ctx.hasUI ? ctx.ui.getEditorText() : ""),
       waitingForUser: activity.waitingForUser,
       receipts,
-      availableModels: Object.keys(P.MODELS).filter(
-        (id) => !!ctx.modelRegistry.find(P.PROVIDER, id),
-      ),
+      availableModels: models.map((model) => model.id),
+      cache: cacheSnapshot(items, models, ctx.getContextUsage()?.tokens),
     };
   }
   function invalidate() {

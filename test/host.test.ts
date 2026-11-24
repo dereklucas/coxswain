@@ -15,6 +15,7 @@ import {
 } from "@earendil-works/pi-ai";
 import systemOne from "../index.ts";
 import { Journal } from "../src/journal.ts";
+import type { CacheSnapshot } from "../src/cache.ts";
 
 test("Pi loads the file-based extension through its normal TypeScript resource loader", async () => {
   const root = mkdtempSync(join(tmpdir(), "s1-file-loader-"));
@@ -51,6 +52,7 @@ test("real Pi SDK routes, persists origin, runs completion boundary, and settles
     extensions: [],
   });
   const questions: string[] = [];
+  const cacheStates: { kind: string; cache: CacheSnapshot }[] = [];
   const dispatched: string[] = [];
   const errors: unknown[] = [];
   let nudgeAtSettle = false;
@@ -95,6 +97,10 @@ test("real Pi SDK routes, persists origin, runs completion boundary, and settles
               async classify(model, context) {
                 const id = Object.keys(context.questions)[0];
                 questions.push(id);
+                cacheStates.push({
+                  kind: (context.state.event as any)?.kind,
+                  cache: context.state.cache as unknown as CacheSnapshot,
+                });
                 const shouldNudge =
                   (context.state.event as any)?.kind === "settle" &&
                   nudgeAtSettle;
@@ -183,6 +189,12 @@ test("real Pi SDK routes, persists origin, runs completion boundary, and settles
     await session.prompt("Recommend an approach. Do not execute it.");
     assert.deepEqual(errors, []);
     assert.deepEqual(dispatched, ["fable"]);
+    assert.equal(cacheStates[0].cache.models.fable.last, undefined);
+    assert.ok(
+      cacheStates.some(
+        ({ cache }) => cache.models.fable.last?.usage.input === 10,
+      ),
+    );
     const rows = Journal.read(join(root, "traces"));
     assert.ok(
       rows.some(
@@ -208,6 +220,14 @@ test("real Pi SDK routes, persists origin, runs completion boundary, and settles
       3,
       "One completion suggestion must cause exactly one continuation, not a feedback loop",
     );
+    const nextRequestCache = cacheStates
+      .filter(({ kind }) => kind === "request")
+      .at(-1)!.cache;
+    assert.equal(nextRequestCache.models.fable.last!.usage.input, 10);
+    assert.equal(nextRequestCache.models.fable.last!.usage.cacheRead, 0);
+    assert.equal(nextRequestCache.models.fable.last!.usage.costUsd, 0);
+    assert.equal(nextRequestCache.models.fable.recent!.observations, 1);
+    assert.ok(nextRequestCache.contextTokens! > 0);
     const after = Journal.read(join(root, "traces"));
     assert.equal(
       after.filter(

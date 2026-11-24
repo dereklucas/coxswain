@@ -109,6 +109,26 @@ The final report is `eval-1794752160909-decision.json`. Its `event-inquiry-assum
 
 The reproducible `scripts/smoke.ts --live` path enabled **only `inquiry`**, with standing sources disabled and a prompt forbidding tool use. The actual `sol` worker returned `ready`: **one worker request, zero extension errors**. Session: `01a1df90-b94d-71f1-989c-efd21ecd0005`. This checks the real provider/SDK/registered-tool-schema path, not interactive approval or useful autonomous work.
 
+## Cost-sensitive worker inventory (2026-11-16)
+
+A local session review found inherited Fable selection continuing through routine follow-up requests, including clipboard formatting, rebases and review messages. Large cache writes dominated the recorded Fable cost. Raw session evidence stays private. The inventory now states the premium explicitly, keeps Sol as the normal engineering/design worker, and asks the controller to reassess inherited Fable selection on new requests. Explicit Fable requests and demonstrated reasoning escalations remain supported; active Fable reasoning should not cause repeated model switching.
+
+Seven sanitized routing cases were added to the existing 11 scenarios. With the old policy, the classifier missed both expected downgrades and selected Fable for ordinary cross-cutting design. With the revised policy, it selected Sol for both routine follow-ups, kept Sol for ordinary design and execution of another Fable session's plan, selected Fable for an explicit review and exhausted Sol reasoning, and retained Fable during its unfinished reasoning task.
+
+The baseline report is `eval-1794849845725-decision.json`: **33 calls**, **$0.0051275**, three routing expectation failures. The revised-policy report is `eval-1794849885362-decision.json`: **29 calls**, **$0.0051372**, all 18 cases meeting their declared expectations. These runs used only the configured classifier, not workers or scenario actions. Unchanged-question guards still stopped some evaluations; passing the listed expectations is not a claim that every evaluation was efficient.
+
+`npm run check` passes **59 tests**, with separate formatting and diff checks. This small before/after check shows a policy response on these fixtures, not general routing accuracy or measured future savings. Already-running sessions need `/reload` to use the changed policy.
+
+## Observed cache data in routing (2026-11-16)
+
+The adapter now rebuilds a per-model cache summary from active-branch worker and native cache-warming entries. It sends usage, recent totals, age, context-change flags, approximate current context size, context limits, catalog retention options and catalog prices in a separate bounded classifier-state field. Null or missing observations remain unknown; the summary neither queries cache residency nor predicts an exact next-request hit or price. Collecting these fields adds no network/model calls. The normal state budget remains 30,000 characters.
+
+`npm run check` passes **64 tests**. New cases cover per-model/provider separation, the eight-observation limit, partial and zero usage, unavailable prices, ignored empty errors, native warming, branch reconstruction, context-change flags and bounded classifier input. The real Pi SDK test verifies that actual persisted worker usage reaches the next human-request classifier call. Formatting and diff checks pass separately.
+
+The final live classifier report is `eval-1794864800119-decision.json`: **31 calls**, **$0.0062753**, all **18 scenarios** meeting their declared expectations. Two routing cases now include synthetic cache observations: expensive Fable cache writes followed by routine work select Sol; unfinished exceptional Fable reasoning with cache reads retains Fable. These are fixture results, not measured savings.
+
+The final live smoke session is `01a1e647-6162-708c-82c4-815d6d3f9ea0`: **one Sol worker response**, `ready`, **zero extension errors**, with standing sources disabled and only `inquiry` registered. Private classifier traces also expose the resulting worker cache usage, not just an empty summary before the first response. Exact replay of the cache-bearing routine-follow-up case is checked separately with zero network calls and effects.
+
 ## What remains unmeasured
 
 No randomized field study, human correction-rate estimate, real-world missed-intervention rate, causal worker-time saving, long-running memory/cost soak, or cross-client notification coordination has been measured. Automatic worker-context elision is intentionally absent, so its token/cost tradeoff needs actual observation rather than a claim of savings.

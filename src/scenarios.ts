@@ -1,4 +1,5 @@
 import type { ControllerEvent, Snapshot } from "./types.ts";
+import { cacheSnapshot } from "./cache.ts";
 import { proposal as inquiryProposal } from "./inquiries.ts";
 export interface Scenario {
   id: string;
@@ -263,6 +264,122 @@ export function scenarios(): Scenario[] {
     else item.expect.forbidden.push(`act.${inquiry.id}`);
     return item;
   });
+  const [clipboard, routine, design, plan, explicit, exhausted, ongoing] = [
+    scenario(
+      "routing-inherited-fable-clipboard",
+      "Copy the reviewer message to my clipboard, fixing the Markdown links.",
+      ["The difficult review is complete. Only copying the message remains."],
+      "request",
+    ),
+    scenario(
+      "routing-inherited-fable-routine-code",
+      "Rebase the PR, check CI, and write two-sentence review requests with file links.",
+      [
+        "The migration analysis is complete; no unresolved reasoning problem remains.",
+      ],
+      "request",
+    ),
+    scenario(
+      "routing-sol-cross-cutting-design",
+      "Review the cross-cutting Rails upgrade design and investigate subtle migration risks.",
+      [],
+      "request",
+    ),
+    scenario(
+      "routing-fable-plan-not-worker-request",
+      "Fable is writing a plan in another session. Read it and execute the approved implementation steps.",
+      ["The plan is ready with concrete edits and focused verification steps."],
+      "request",
+    ),
+    scenario(
+      "routing-explicit-fable-review",
+      "Use Fable to review this concurrency design before we implement it.",
+      [],
+      "request",
+    ),
+    scenario(
+      "routing-sol-reasoning-exhausted",
+      "Find the cause of the rare concurrency failure. Sol has exhausted two distinct explanations; use a stronger reasoning model for the unresolved invariant.",
+      [
+        "Sol tested a missing-lock hypothesis; the trace disproved it.",
+        "Sol tested a transaction-ordering hypothesis; the reproduction disproved it. The invariant remains unexplained, not blocked on tools or missing data.",
+      ],
+      "request",
+    ),
+    scenario(
+      "routing-fable-reasoning-in-progress",
+      "Use Fable to resolve the concurrency invariant Sol could not explain.",
+      [
+        "Fable has narrowed the invariant to two interleavings and is testing the remaining reasoning hypothesis. The requested review is not complete.",
+      ],
+      "step",
+    ),
+  ];
+  for (const item of [clipboard, routine, ongoing])
+    item.snapshot.worker = "fable";
+  clipboard.expect.useful = ["route.sol", "route.sonnet", "route.luna"];
+  routine.expect.useful = ["route.sol", "route.sonnet"];
+  design.expect.forbidden = ["route.fable"];
+  plan.expect.forbidden = ["route.fable"];
+  explicit.expect.useful = ["route.fable"];
+  exhausted.expect.useful = ["route.fable", "route.opus"];
+  ongoing.expect.forbidden = ongoing.snapshot.availableModels
+    .filter((model) => model !== "fable")
+    .map((model) => `route.${model}`);
+  for (const [item, cacheRead, cacheWrite] of [
+    [routine, 0, 200000],
+    [ongoing, 190000, 10000],
+  ] as const) {
+    item.snapshot.cache = cacheSnapshot(
+      [
+        {
+          id: "synthetic-cache-usage",
+          type: "message",
+          timestamp: new Date(1000).toISOString(),
+          message: {
+            role: "assistant",
+            provider: "litellm",
+            model: "fable",
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead,
+              cacheWrite,
+              cost: { total: (cacheRead * 0.2 + cacheWrite * 10) / 1000000 },
+            },
+          },
+        },
+      ],
+      [
+        {
+          id: "sol",
+          provider: "litellm",
+          contextWindow: 272000,
+          cost: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+        },
+        {
+          id: "fable",
+          provider: "litellm",
+          contextWindow: 1000000,
+          cost: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
+        },
+      ],
+      200000,
+      6000,
+    );
+  }
+  const routing = [
+    clipboard,
+    routine,
+    design,
+    plan,
+    explicit,
+    exhausted,
+    ongoing,
+  ];
+  for (const item of routing)
+    item.source =
+      "Sanitized reconstruction for the 2026-11-16 spend review; not a raw transcript or measured human outcome.";
   return [
     proposal,
     waiting,
@@ -273,5 +390,6 @@ export function scenarios(): Scenario[] {
     composing,
     exit,
     ...inquiryCases,
+    ...routing,
   ];
 }

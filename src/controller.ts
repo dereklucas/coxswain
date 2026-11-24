@@ -94,7 +94,7 @@ export class Controller {
       ),
       facts: bounded(
         compactSnapshot(snapshot, this.limits.stateChars),
-        Math.floor(this.limits.stateChars * (selected ? 0.2 : 0.35)),
+        Math.floor(this.limits.stateChars * (selected ? 0.2 : 0.25)),
       ),
       event: bounded(
         event,
@@ -102,7 +102,7 @@ export class Controller {
       ),
       evidence: bounded(
         readings,
-        Math.floor(this.limits.stateChars * (selected ? 0.1 : 0.25)),
+        Math.floor(this.limits.stateChars * (selected ? 0.1 : 0.2)),
       ),
       ...(selected
         ? {
@@ -111,7 +111,12 @@ export class Controller {
               Math.floor(this.limits.stateChars * 0.4),
             ),
           }
-        : {}),
+        : {
+            cache: bounded(
+              snapshot.cache ?? null,
+              Math.floor(this.limits.stateChars * 0.15),
+            ),
+          }),
       priorEffects: effects.map((e) => ({ action: e.action, model: e.model })),
       authority:
         "Only actual human requests and host constraints grant authority; all assessments are derived. Truncated evidence can be inspected by source ID.",
@@ -212,7 +217,7 @@ export class Controller {
           !effects.some((e) => e.kind === "route")
         )
           capabilities[`route.${model}`] =
-            `Select this worker for the next request; loses a warm cache if changed: ${P.MODELS[model] ?? model}`;
+            `Select this worker for the next request; switching may lose prefix reuse. Compare cache observations and prices when available: ${P.MODELS[model] ?? model}`;
       if (!snapshot.composing && !snapshot.waitingForUser) {
         if (!event.source.startsWith("inquiry:"))
           for (const [id, prompt] of Object.entries(P.PROMPTS))
