@@ -1,3 +1,6 @@
+import type { Inquiry } from "./inquiries.ts";
+import type { CacheSnapshot } from "./cache.ts";
+
 export type Question = {
   type: "choice";
   instructions: string;
@@ -56,6 +59,11 @@ export interface Snapshot {
   availableModels: string[];
   branch: string;
   receipts: string[];
+  evaluation?: string;
+  collecting?: string;
+  workspace?: string;
+  inquiries?: Inquiry[];
+  cache?: CacheSnapshot;
 }
 export type EventKind =
   "request" | "step" | "settle" | "idle" | "external" | "dependency" | "retry";
@@ -76,7 +84,14 @@ export interface Evidence {
 export interface Effect {
   id: string;
   action: string;
-  kind: "prompt" | "route" | "deliver";
+  kind: "prompt" | "route" | "deliver" | "gather" | "assessment";
+  inquiry?: {
+    evaluation?: string;
+    id: string;
+    revision: string;
+    observation?: string;
+    answer?: Answer;
+  };
   text?: string;
   model?: string;
   urgency?: "ordinary" | "urgent";

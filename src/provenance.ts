@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Request, Snapshot, Step } from "./types.ts";
+import { summary } from "./inquiries.ts";
 
 export const hash = (value: unknown): string =>
   createHash("sha256")
@@ -18,6 +19,10 @@ export interface Entry {
   data?: any;
   message?: any;
   timestamp?: string;
+  kind?: string;
+  provider?: string;
+  model?: string;
+  usage?: any;
 }
 export interface InputReceipt {
   id?: string;
@@ -133,11 +138,12 @@ export function compactSnapshot(
   snapshot: Snapshot,
   maxChars: number,
 ): Record<string, unknown> {
-  const { requests, steps, ...rest } = snapshot;
+  const { requests, steps, inquiries, cache, ...rest } = snapshot;
   const request = snapshot.request;
   const budget = Math.max(1000, maxChars - JSON.stringify(rest).length - 2000);
   return {
     ...rest,
+    ...(inquiries?.length ? { inquiries: inquiries.map(summary) } : {}),
     request: request && {
       ...request,
       text: request.text.slice(0, Math.floor(budget / 2)),

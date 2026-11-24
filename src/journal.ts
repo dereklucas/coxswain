@@ -76,7 +76,10 @@ export class Journal implements Audit {
   private reference(value: unknown): unknown {
     return { $systemOneBlob: this.put(value), $systemOneBlobVersion: 1 };
   }
-  static read(root: string): Array<JournalRow & { value: any }> {
+  static read(
+    root: string,
+    session?: string,
+  ): Array<JournalRow & { value: any }> {
     const result: Array<JournalRow & { value: any }> = [];
     const hydrate = (value: any, depth = 0): any => {
       if (depth > 40) throw new Error("Journal reference depth exceeded");
@@ -108,6 +111,7 @@ export class Journal implements Audit {
         .filter(Boolean)) {
         try {
           const row = JSON.parse(line) as JournalRow;
+          if (session && row.session !== session) continue;
           result.push({
             ...row,
             value: hydrate(

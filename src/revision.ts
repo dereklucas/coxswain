@@ -6,6 +6,8 @@ const paths = [
   "policy.ts",
   "package.json",
   "src/controller.ts",
+  "src/cache.ts",
+  "src/inquiries.ts",
   "src/types.ts",
   "src/provenance.ts",
   "src/safety.ts",

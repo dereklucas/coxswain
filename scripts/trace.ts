@@ -15,7 +15,11 @@ const [command = "report", argument, ...flags] = process.argv.slice(2);
 const root =
   process.env.S1_TRACE_DIR ??
   join(homedir(), ".pi", "agent", "system-one", "traces");
-const rows = Journal.read(root);
+const replaySession =
+  command === "replay"
+    ? flags.find((flag) => flag.startsWith("--session="))?.slice(10)
+    : undefined;
+const rows = Journal.read(root, replaySession);
 const percentile = (values: number[], p: number) => {
   const sorted = [...values].sort((a, b) => a - b);
   return (
@@ -55,7 +59,10 @@ if (command === "report") {
           .length,
         shadowEffects: rows.filter((r) => r.kind === "effect.shadow").length,
         autonomousWakes: effects.filter(
-          (r) => r.value.idle && r.value.effect.kind !== "route",
+          (r) => r.value.idle && r.value.woke === true,
+        ).length,
+        unknownWakeOutcomes: effects.filter(
+          (r) => typeof r.value.woke !== "boolean",
         ).length,
         workerTurns: worker.length,
         workerReportedCost: worker.reduce(
@@ -90,7 +97,7 @@ if (command === "report") {
     ),
   );
 } else if (command === "replay") {
-  const session = flags.find((f) => f.startsWith("--session="))?.slice(10);
+  const session = replaySession;
   const candidates = rows.filter(
     (r) =>
       r.kind === "decision.start" &&
@@ -145,6 +152,7 @@ if (command === "report") {
     models,
     selector: requests[0]?.call.model,
     limits: start.value.limits,
+    now: () => start.value.evaluatedAt ?? start.value.event.at,
     classify: async (call) => {
       const request = requests[cursor++];
       if (!request || hash(call) !== hash(request.call)) {

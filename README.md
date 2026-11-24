@@ -11,6 +11,7 @@ Pi emits a request, worker step, completion boundary, background event, or idle 
 - inspect direct human history, expanded steps, a selected output page, dependencies, receipts, or the event;
 - ask a narrower progress, completion, claim, authority, ambiguity, next-step, or event question;
 - select a question for an independent advisor, preserving disagreement rather than averaging it away;
+- collect approved file/HTTPS evidence to test a consequential assumption, assess it, and select a human-approved conditional outcome;
 - route the next worker request to an available catalog model;
 - choose a bounded worker suggestion or deliver a background result;
 - wait, hold for the next real turn, or do nothing.
@@ -18,6 +19,14 @@ Pi emits a request, worker step, completion boundary, background event, or idle 
 There is **no mandatory inspect → assess → intervene sequence**. The same controller handles all events; capabilities are a library, not a workflow. Recursive calls must change evidence, question, or advisor. Repeated unchanged questions stop the evaluation. Models never get arbitrary shell execution, new permissions, or a way to answer as the human.
 
 Code owns identity, actual input provenance, operation generations, cancellation, branch scope, at-most-once attempt receipts, and budgets. Models decide relevance and whether work can usefully proceed. A running feed does not mechanically forbid unrelated authorized work. A command exit is not inherently urgent, a proposal is not an execution claim, and an unfinished project is not permission to start something new.
+
+## Assumptions, active investigation and conditional delegation
+
+The worker can propose an `inquiry`: an assumption, why it matters, a question, exact evidence sources, finite effort, and optional answer-dependent instructions. `/s1 approve <id>` requires human confirmation of that exact scope. The controller then chooses when gathering is worth doing and whether the resulting evidence supports an approved outcome. It performs real bounded reads, not another generic “go investigate” nudge.
+
+Request-scoped inquiries stop on a new human request; session-scoped inquiries can continue while the foreground worker is idle. Neither overrides composing. Allowances, observations, conditional attempts and revocation survive reload; tree navigation cannot rewind them, and a copied new session does not inherit spending permission. Noop evaluations spend a finite allowance too. This works while Pi is open, not as a daemon.
+
+See [inquiry contracts, approval, examples and limits](docs/inquiries.md). Ordinary worker tools/permissions remain unchanged; conditional work is not a new sandbox.
 
 ## Typing is not idleness
 
@@ -47,13 +56,19 @@ ln -s /absolute/path/to/pi-system-one ~/.pi/agent/extensions/system-one
 
 The backup destination must not already exist. Reload Pi or start a new session after changing the link. Source adapters stay at `~/.pi/agent/system-one/sources/s1-source`; the checkpoint contains their source in `companions/sources/`. The optional observed-cost CLI is `companions/system-one`. Runtime credentials, model catalogs, settings and transcripts do not belong in this repository.
 
-- `/s1`: current mode, worker preference, activity state, dependencies, latest decision and trace location.
+- `/s1`: current mode, worker preference, activity state, dependencies, inquiries, latest decision and trace location.
+- `inquiry { action: "propose", spec: ... }`: propose assumption-led fact-finding and optional conditional work; no collection or activation before approval.
+- `/s1 inquiries`, `/s1 approve <id>`, `/s1 revoke <id>`: inspect, explicitly approve or stop an inquiry. Approval currently needs interactive Pi, not an unverified RPC assertion.
 - `/s1 mode shadow`: record proposed controller effects without applying them. **Not a worker/tool sandbox.** Existing worker tool calls still run.
 - `/s1 mode live`: normal operation; this is the default on a fresh branch. Mode choices persist on the active session branch across reloads.
 - `/s1 feedback good|bad|neutral <reason>`: explicitly label the most recent intervention, or latest decision if none. Intervention identity survives reload. This is human feedback, not a model's inferred verdict.
 - `watch { action: "start", command: "…", purpose: "…" }`: run an already-authorized background command. `stop` rejects late output; `list` exposes actual watcher state. Reusing an ID advances its generation.
 
 GitHub and, in Beads workspaces, Beads feeds start with the selected virtual model. Native subagent lifecycle events update dependency state, but the native subagent owner retains its result delivery and wake. The controller does not send duplicate completion notifications.
+
+Worker selection is cost-sensitive. Sol is the default for engineering, investigation and design. Fable is reserved for an explicit request to use it as the worker or a concrete reasoning problem Sol could not resolve. On a new request, the controller should return routine follow-up work to a cheaper worker rather than preserve an inherited Fable selection for its warm cache alone. This is model guidance, not a hard spending cap. Run `/reload` in each open session to load policy changes; already-running sessions keep their loaded policy until reloaded.
+
+Routing receives a separate bounded `cache` summary from the active branch: latest usage and age per inventory model, totals for its last eight worker/cache-warming observations, approximate current context tokens, model context limits, catalog retention options and catalog USD rates per million tokens (including declared tiers). It is rebuilt from session entries, so reload and tree navigation do not mix abandoned branches or lose recorded warming. Prompt/context edits since a model's last use are flagged. Missing usage or prices remain unknown. These are observed costs and reuse signals, not a cache-residency query, an expiry timer, a next-request price quote or guaranteed savings. Collection makes no extra network or model calls.
 
 Human request identity comes from actual input hooks and accepted-run receipts on the active session branch, not from compacted LLM-context user roles. Pi persists a triggering user message *after* `before_agent_start`, so that boundary binds its accepted input explicitly. Legacy unattributed user entries stay marked unknown and cannot authorize autonomous prompts. Summaries cannot become human messages merely because their projection uses the user role.
 
