@@ -1,12 +1,12 @@
 {
   "capturedAt": "2026-11-14T16:11:22Z",
-  "source": "~/.pi/agent/extensions/system-one + source-only companion tools",
+  "source": "~/.pi/agent/extensions/coxswain + source-only companion tools",
   "files": {
     "index.ts": "02932670230e16952a623120b1badee1c8a5e213bb7f31d580bb235aaa224442",
     "policy.ts": "450e19935ad3979545d54d7af57d00ddb4ad92d971a35487fb89099cd6b537fa",
     "README.md": "51cc88320e12ca619c653ff00c801399a5857d1f91b439679ca1e166a51cba06",
-    "companions/system-one": "1a626b671552fd715b5f8c33c3f39c29da8a2ba4bc54ba529fd1b7ae17ed690b",
-    "companions/sources/s1-source": "907e49501e64e4ec8fb46cf23724851fbeddcc75faff694f84cac2e8a0956200",
+    "companions/coxswain": "1a626b671552fd715b5f8c33c3f39c29da8a2ba4bc54ba529fd1b7ae17ed690b",
+    "companions/sources/coxswain-source": "907e49501e64e4ec8fb46cf23724851fbeddcc75faff694f84cac2e8a0956200",
     "companions/session-compare.py": "f220b7b76175d05dbaaeb90e2aeab2c28c29c9fdb4c85a5ad3855678ef023ec9"
   },
   "excluded": [

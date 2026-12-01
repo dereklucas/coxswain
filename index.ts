@@ -1,7 +1,7 @@
 /**
- * System One: a harness whose controller is a decision model, not a chat model.
+ * Coxswain: a harness whose controller is a decision model, not a chat model.
  *
- * Select `s1/auto`. Decision models (System One: fast, typed, calibrated) judge every event;
+ * Select `coxswain/auto`. Decision models (Coxswain: fast, typed, calibrated) judge every event;
  * generative models (System Two) are subroutines the harness calls to produce work.
  *
  *   each message   route to a tier, flag ambiguity/risk, notice when you're correcting the last result
@@ -11,7 +11,7 @@
  *   while idle     answer an open question whose answer is predictable; take an obvious next step
  *
  * All questions and thresholds live in policy.ts. Every judgment is logged with its probabilities
- * to ~/.pi/agent/coxswain/judgments.jsonl. `/s1` shows this session's judgments and cost.
+ * to ~/.pi/agent/coxswain/judgments.jsonl. `/coxswain` shows this session's judgments and cost.
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
@@ -33,7 +33,7 @@ interface RouteState {
 	escalatedTurn?: number;
 }
 type Answers = Record<string, any>;
-/** A System One action awaiting its hindsight label; `at` is its position on the branch. */
+/** A Coxswain action awaiting its hindsight label; `at` is its position on the branch. */
 interface Pending {
 	id: string;
 	of: string;
@@ -49,12 +49,12 @@ interface Judgment {
 
 const LOG = join(homedir(), ".pi", "agent", "coxswain", "judgments.jsonl");
 const INPUTS = join(homedir(), ".pi", "agent", "coxswain", "inputs.jsonl"); // shortcut: unbounded; rotate when it gets large
-const NOTE = "system-one";
-const MEMORY_ENTRY = "system-one-memory";
-const USAGE_ENTRY = "system-one-usage";
-const EVENT_MSG = "system-one-event";
-const TASK_ENTRY = "system-one-task"; // legacy single summary, still read for old sessions
-const SNIPPET_ENTRY = "system-one-snippet";
+const NOTE = "coxswain";
+const MEMORY_ENTRY = "coxswain-memory";
+const USAGE_ENTRY = "coxswain-usage";
+const EVENT_MSG = "coxswain-event";
+const TASK_ENTRY = "coxswain-task"; // legacy single summary, still read for old sessions
+const SNIPPET_ENTRY = "coxswain-snippet";
 const ASK_ANSWER = "rpiv:ask-user:answer"; // @juicesharp/rpiv-ask-user-question inbound answer channel; first answer wins
 const ASK_BLOCKED = "rpiv:ask-user:blocked";
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -88,7 +88,7 @@ function fresh() {
 		awaitingReply: [] as Pending[],
 		/** Highest drift reading this turn that drew no warning. */
 		quietDrift: 0,
-		/** Decision-model usage since the last system-one-usage entry. */
+		/** Decision-model usage since the last coxswain-usage entry. */
 		usage: freshUsage(),
 		/** In-flight snippet gate+rewrite; settle awaits it. */
 		snippetUpdate: undefined as Promise<void> | undefined,
@@ -98,7 +98,7 @@ function fresh() {
 	};
 }
 
-/** Actions System One takes on its own; the user's next message says whether each was right. */
+/** Actions Coxswain takes on its own; the user's next message says whether each was right. */
 const LABELED = new Set(["route", "escalate", "steer", "tick-act", "auto-answer", "event-steer", "event-followUp", "event-wake", "settle-allow", "watch-quiet"]);
 
 const STEER_DESC: Record<string, string> = {
@@ -149,7 +149,7 @@ function text(content: unknown, max = Number.POSITIVE_INFINITY): string {
 	return s.length > max ? `…${s.slice(-max)}` : s;
 }
 
-const isNote = (m: Message) => m.role === "user" && text(m.content).startsWith("[System One]");
+const isNote = (m: Message) => m.role === "user" && text(m.content).startsWith("[Coxswain]");
 const lastRequestIndex = (msgs: readonly Message[]) => msgs.findLastIndex((m) => m.role === "user" && !isNote(m));
 
 /** A compact trail of what the worker did since the request: calls, results, and what it said. */
@@ -281,7 +281,7 @@ function status(ctx: ExtensionContext, msg: string | undefined, key = "coxswain"
 	if (ctx.hasUI) ctx.ui.setStatus(key, msg);
 }
 
-const active = (ctx: ExtensionContext) => ctx.model?.provider === "s1";
+const active = (ctx: ExtensionContext) => ctx.model?.provider === "coxswain";
 
 // ---------- memory: what to send ----------
 
@@ -462,7 +462,7 @@ function switchCost(ctx: ExtensionContext, a: any, b: any, steps: number): strin
 
 /**
  * Write this turn's decision-model usage and the worker's cost (actual, and repriced at the top tier) into the
- * session as a system-one-usage entry. Late calls (ticks, watchers that finish after settling) land in the next one.
+ * session as a coxswain-usage entry. Late calls (ticks, watchers that finish after settling) land in the next one.
  */
 function flushUsage(pi: ExtensionAPI, ctx: ExtensionContext) {
 	const branch = ctx.sessionManager.getBranch() as any[];
@@ -486,7 +486,7 @@ function flushUsage(pi: ExtensionAPI, ctx: ExtensionContext) {
 /** Labels in flight; shutdown waits for them so a `pi -p` run or subagent still gets its last labels. */
 const labeling = new Set<Promise<void>>();
 
-/** Judge each action against what happened after it; the latest label per action id wins in /s1. */
+/** Judge each action against what happened after it; the latest label per action id wins in /coxswain. */
 function label(ctx: ExtensionContext, items: Pending[], reply?: string) {
 	const run = labelNow(ctx, items, reply).catch(() => {});
 	labeling.add(run);
@@ -545,7 +545,7 @@ async function updateSnippets(pi: ExtensionAPI, ctx: ExtensionContext, latest?: 
 	const steps = msgs.map((m) => (m.role === "user" ? `user: ${text(m.content, 1500)}` : trail([m], 4000))).filter(Boolean).join("\n").slice(-12_000);
 	const activity = [steps, extra].filter(Boolean).join("\n") || "(none)";
 	if (latest === undefined) {
-		const lastUser = msgs.findLast((m) => m.role === "user" && !text(m.content, 20).startsWith("[System One]"));
+		const lastUser = msgs.findLast((m) => m.role === "user" && !text(m.content, 20).startsWith("[Coxswain]"));
 		if (lastUser) latest = text(lastUser.content, 4000);
 	}
 	const watching = watchingList();
@@ -584,7 +584,7 @@ async function rewriteSnippet(pi: ExtensionAPI, ctx: ExtensionContext, name: P.S
 	if (msg.stopReason !== "stop" || !text_ || text_.length > sn.words * 12) return;
 	pi.appendEntry(SNIPPET_ENTRY, { name, text: text_, turn: rt.turn });
 	log(ctx, "snippet", { name, text: text_.slice(0, 400) });
-	if (name === "status") status(ctx, `🧠 ${text_}`, "s1-status");
+	if (name === "status") status(ctx, `🧠 ${text_}`, "coxswain-status");
 }
 
 /** Gate and rewrite, one at a time. Tool-step triggers are throttled and skipped while one is running. */
@@ -733,7 +733,7 @@ export default function (pi: ExtensionAPI) {
 		name: "watch",
 		label: "Watch",
 		description:
-			"Run a long-lived command in the background (CI checks, a dev server, a log tail, a deploy, a slow test run) and be told only when its output matters. System One judges each burst of output, and the exit, against the conversation: urgent events interrupt you, relevant ones arrive with your next turn, noise is dropped, and an idle session is woken for events you can act on. Use it instead of sleeping, polling, or blocking on slow commands.",
+			"Run a long-lived command in the background (CI checks, a dev server, a log tail, a deploy, a slow test run) and be told only when its output matters. Coxswain judges each burst of output, and the exit, against the conversation: urgent events interrupt you, relevant ones arrive with your next turn, noise is dropped, and an idle session is woken for events you can act on. Use it instead of sleeping, polling, or blocking on slow commands.",
 		promptSnippet: "Run a background command; get notified only when its output matters",
 		promptGuidelines: [
 			"Use watch instead of sleep loops, polling, or blocking on slow commands, and keep working while it runs.",
@@ -782,7 +782,7 @@ export default function (pi: ExtensionAPI) {
 		rt.awaitingReply.push(...items);
 		void label(ctx, items);
 		// Fold what the run established into the snippets before the next judgment needs them.
-		status(ctx, undefined, "s1-status");
+		status(ctx, undefined, "coxswain-status");
 		runSnippets(pi, ctx);
 		clearTimeout(rt.summaryTimer);
 		rt.summaryTimer = setTimeout(() => void showSummary(ctx, true), P.SUMMARY_IDLE_MS);
@@ -834,7 +834,7 @@ export default function (pi: ExtensionAPI) {
 		clearTimeout(idleTimer);
 		// Custom messages (watch events injected via sendCustomMessage) carry no prompt; treat them as system-injected.
 		const prompt = typeof event.prompt === "string" ? event.prompt : "";
-		if (!prompt.startsWith("[System One]")) {
+		if (!prompt.startsWith("[Coxswain]")) {
 			rt.autoTurns = 0;
 			// Off the critical path: the turn judge uses the previous summary; later judges get the update.
 			clearTimeout(rt.summaryTimer);
@@ -849,8 +849,8 @@ export default function (pi: ExtensionAPI) {
 		const j = await judge(ctx, "turn", P.ENSEMBLE, { latest_user_message: prompt.slice(0, 6000), previous_model, conversation: conversation(ctx, P.MAX_STATE_CHARS - 9000) }, P.TURN, ctx.signal);
 		rt.decision = j ? { ...j, turn: rt.turn } : undefined;
 		log(ctx, "turn", { prompt: prompt.slice(0, 300), answers: j?.answers, raw: j?.raw, disagree: j?.disagree, ms: j?.ms });
-		// The user's reply is the best evidence for everything System One did since their last message.
-		if (!prompt.startsWith("[System One]")) {
+		// The user's reply is the best evidence for everything Coxswain did since their last message.
+		if (!prompt.startsWith("[Coxswain]")) {
 			const items = [...rt.awaitingReply, ...rt.pending];
 			rt.awaitingReply = [];
 			rt.pending = [];
@@ -864,9 +864,9 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.registerVirtualModel<RouteState>({
-		provider: "s1",
+		provider: "coxswain",
 		id: "auto",
-		name: "System One (decision-model harness)",
+		name: "Coxswain (decision-model harness)",
 		thinkingLevels: ["low", "medium", "high", "xhigh"],
 		contextWindow: 272_000, // smallest tier
 		maxTokens: 128_000,
@@ -983,8 +983,8 @@ export default function (pi: ExtensionAPI) {
 		handler: async (_args, ctx) => showSummary(ctx),
 	});
 
-	pi.registerCommand("s1", {
-		description: "System One: this session's judgments, interventions, and cost vs. an all-opus baseline",
+	pi.registerCommand("coxswain", {
+		description: "Coxswain: this session's judgments, interventions, and cost vs. an all-opus baseline",
 		handler: async (_args, ctx) => {
 			const session = ctx.sessionManager.getSessionId();
 			const rows = existsSync(LOG)
@@ -1028,7 +1028,7 @@ export default function (pi: ExtensionAPI) {
 			const tally = (xs: string[]) => Object.entries(xs.reduce<Record<string, number>>((a, x) => ((a[x] = (a[x] ?? 0) + 1), a), {})).map(([k, v]) => `${k}×${v}`).join(" ") || "none";
 			ctx.ui.notify(
 				[
-					"System One — this session",
+					"Coxswain — this session",
 					`  judgments: ${rows.length} (turn ${count("turn")}, watch ${count("watch")}, settle ${count("settle")})`,
 					`  routes:    ${tally(routes)}   ladder agreed: ${compared.filter((r) => r.ladder === r.model).length}/${compared.length}   escalations: ${count("escalate")}`,
 					`  steers:    ${tally(steers)}`,
@@ -1045,8 +1045,8 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerCommand("s1-replay", {
-		description: "Re-run logged judgments of one question against the current policy: /s1-replay <question> [--at 0.5] [--last 200]",
+	pi.registerCommand("coxswain-replay", {
+		description: "Re-run logged judgments of one question against the current policy: /coxswain-replay <question> [--at 0.5] [--last 200]",
 		handler: async (args, ctx) => {
 			const say = (msg: string) => (ctx.hasUI ? ctx.ui.notify(msg, "info") : console.log(msg));
 			const [key, ...rest] = (args ?? "").trim().split(/\s+/);

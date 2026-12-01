@@ -4,7 +4,7 @@
     coxswain cost <sessionId-or-prefix>
 
 Decision-model tokens and cost by model and kind, from the per-call rows in
-judgments.jsonl, and the routing saving from the session's system-one-usage
+judgments.jsonl, and the routing saving from the session's coxswain-usage
 entries: worker cost repriced at the top tier, minus actual worker cost, minus
 the decision models.
 """
@@ -57,10 +57,10 @@ def cost(prefix):
     for f in files:
         with open(f) as fh:
             for line in fh:
-                if '"system-one-usage"' not in line:
+                if '"coxswain-usage"' not in line:
                     continue
                 e = json.loads(line)
-                if e.get("type") == "custom" and e.get("customType") == "system-one-usage":
+                if e.get("type") == "custom" and e.get("customType") == "coxswain-usage":
                     entries += 1
                     worker += e["data"]["worker"]["cost"]
                     at_top += e["data"]["worker"]["atTop"]
@@ -70,7 +70,7 @@ def cost(prefix):
         print(f"  worker models: ${worker:.4f} actual vs ${at_top:.4f} if every request had gone to {top}")
         print(f"  routing saving: ${at_top - worker:.4f} gross, ${at_top - worker - decision:.4f} after the decision models")
     else:
-        print("  no system-one-usage entries in the session file, so no routing saving to report.")
+        print("  no coxswain-usage entries in the session file, so no routing saving to report.")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Event sources for System One's watch tool: each prints one line per new event, nothing else.
+"""Event sources for Coxswain's watch tool: each prints one line per new event, nothing else.
 
     coxswain-source github [--interval 60]          notifications + your open PRs' checks and reviews
     coxswain-source beads [--interval 60]           issues in this directory's beads DB changing state

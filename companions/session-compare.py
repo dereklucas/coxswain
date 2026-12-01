@@ -176,8 +176,8 @@ function render(entries) {
     }
     if (m?.role === "user") {
       flush();
-      const t = txt(m.content), note = t.startsWith("[System One]");
-      out.push(`<div class="card ${note ? "note" : "user"}"><div class="who"><b>${note ? "System One" : "Derek"}</b><span>${time(e.timestamp)}</span></div>${md(t)}</div>`);
+      const t = txt(m.content), note = t.startsWith("[Coxswain]");
+      out.push(`<div class="card ${note ? "note" : "user"}"><div class="who"><b>${note ? "Coxswain" : "Derek"}</b><span>${time(e.timestamp)}</span></div>${md(t)}</div>`);
       continue;
     }
     if (m?.role === "system") { kinds.push("system prompt"); group.push(`<div class="step"><details><summary>system prompt updated${m.toolsAdded ? ": tools " + esc(m.toolsAdded.map(t => t.name).join(", ")) : ""}</summary><pre>${esc(Object.values(m.sections || {}).join("\n\n") || txt(m.content))}</pre></details></div>`); continue; }
@@ -185,7 +185,7 @@ function render(entries) {
     if (e.type === "custom_message") { flush(); out.push(`<div class="card note"><div class="who"><b>${esc(e.customType)}</b><span>${time(e.timestamp)}</span></div>${md(txt(e.content))}</div>`); continue; }
     if (e.type === "model_change") { kinds.push("model change"); group.push(`<div class="step">model → ${esc(e.provider)}/${esc(e.modelId)}</div>`); continue; }
     if (e.type === "thinking_level_change") { kinds.push("thinking level"); group.push(`<div class="step">thinking → ${esc(e.thinkingLevel)}</div>`); continue; }
-    if (e.type === "custom" && e.customType === "system-one-memory") { kinds.push("elided output"); group.push(`<div class="step">🧠 elided a tool output (needed ${Math.round((e.data?.needed || 0) * 100)}%)</div>`); continue; }
+    if (e.type === "custom" && e.customType === "coxswain-memory") { kinds.push("elided output"); group.push(`<div class="step">🧠 elided a tool output (needed ${Math.round((e.data?.needed || 0) * 100)}%)</div>`); continue; }
     kinds.push(e.customType || e.type);
     group.push(`<div class="step"><details><summary>${esc(e.type)}${e.customType ? " · " + esc(e.customType) : ""}</summary><pre>${esc(JSON.stringify(e, null, 2))}</pre></details></div>`);
   }
