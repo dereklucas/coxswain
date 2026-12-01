@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Event sources for System One's watch tool: each prints one line per new event, nothing else.
 
-    s1-source github [--interval 60]          notifications + your open PRs' checks and reviews
-    s1-source beads [--interval 60]           issues in this directory's beads DB changing state
-    s1-source brightbot JOB_ID... [--interval 10]   Brightbot job events until every job is terminal
+    coxswain-source github [--interval 60]          notifications + your open PRs' checks and reviews
+    coxswain-source beads [--interval 60]           issues in this directory's beads DB changing state
+    coxswain-source brightbot JOB_ID... [--interval 10]   Brightbot job events until every job is terminal
 
 The first poll only records a baseline, so a backlog is never replayed. Source failures go to
-~/.pi/agent/system-one/sources.log, not stdout or stderr: the watcher would judge them as events.
+~/.pi/agent/coxswain/sources.log, not stdout or stderr: the watcher would judge them as events.
 """
 import datetime as dt
 import json
@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 
-LOG = os.path.expanduser("~/.pi/agent/system-one/sources.log")
+LOG = os.path.expanduser("~/.pi/agent/coxswain/sources.log")
 BRIGHTBOT = "https://brightbot.dev.internal.brightside.com"
 BRIGHTBOT_VERSION = "2026-09-02"
 

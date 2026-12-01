@@ -11,7 +11,7 @@
  *   while idle     answer an open question whose answer is predictable; take an obvious next step
  *
  * All questions and thresholds live in policy.ts. Every judgment is logged with its probabilities
- * to ~/.pi/agent/system-one/judgments.jsonl. `/s1` shows this session's judgments and cost.
+ * to ~/.pi/agent/coxswain/judgments.jsonl. `/s1` shows this session's judgments and cost.
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
@@ -47,8 +47,8 @@ interface Judgment {
 	ms: number;
 }
 
-const LOG = join(homedir(), ".pi", "agent", "system-one", "judgments.jsonl");
-const INPUTS = join(homedir(), ".pi", "agent", "system-one", "inputs.jsonl"); // shortcut: unbounded; rotate when it gets large
+const LOG = join(homedir(), ".pi", "agent", "coxswain", "judgments.jsonl");
+const INPUTS = join(homedir(), ".pi", "agent", "coxswain", "inputs.jsonl"); // shortcut: unbounded; rotate when it gets large
 const NOTE = "system-one";
 const MEMORY_ENTRY = "system-one-memory";
 const USAGE_ENTRY = "system-one-usage";
@@ -124,7 +124,7 @@ function describe(kind: string, e: any): string {
 
 function log(ctx: ExtensionContext, kind: string, entry: object) {
 	try {
-		mkdirSync(join(homedir(), ".pi", "agent", "system-one"), { recursive: true });
+		mkdirSync(join(homedir(), ".pi", "agent", "coxswain"), { recursive: true });
 		appendFileSync(LOG, `${JSON.stringify({ at: new Date().toISOString(), session: ctx.sessionManager.getSessionId(), turn: rt.turn, kind, ...entry })}\n`);
 	} catch {}
 	if (LABELED.has(kind))
@@ -208,7 +208,7 @@ async function judge(ctx: ExtensionContext, kind: string, ids: string[], state: 
 	const task = taskOnBranch(ctx);
 	if (task && !("task" in state)) state = { task, ...state };
 	// LiteLLM files these under the session and kind, so /spend/logs can be filtered per session on a shared key.
-	const headers = { "x-litellm-session-id": ctx.sessionManager.getSessionId(), "x-litellm-tags": `system-one,kind:${kind}` };
+	const headers = { "x-litellm-session-id": ctx.sessionManager.getSessionId(), "x-litellm-tags": `coxswain,kind:${kind}` };
 	const results = await Promise.all(
 		ids.map(async (id) => {
 			const model = ctx.modelRegistry.findOfType("classifier", P.PROVIDER, id);
@@ -273,11 +273,11 @@ const modelTier = (name: string | undefined): Tier => P.MODEL_TIER[name ?? ""] ?
 
 function to(ctx: ExtensionContext, name: string | undefined, state?: RouteState): ModelRoute<RouteState> {
 	const model = name ? ctx.modelRegistry.find(P.PROVIDER, name) : undefined;
-	if (!model) throw new Error(`system-one: ${name ? `${P.PROVIDER}/${name} is not served` : "the gateway serves no catalog model for this work"}`);
+	if (!model) throw new Error(`coxswain: ${name ? `${P.PROVIDER}/${name} is not served` : "the gateway serves no catalog model for this work"}`);
 	return { model, thinkingLevel: P.THINKING[modelTier(name)], state };
 }
 
-function status(ctx: ExtensionContext, msg: string | undefined, key = "system-one") {
+function status(ctx: ExtensionContext, msg: string | undefined, key = "coxswain") {
 	if (ctx.hasUI) ctx.ui.setStatus(key, msg);
 }
 
@@ -574,7 +574,7 @@ async function rewriteSnippet(pi: ExtensionAPI, ctx: ExtensionContext, name: P.S
 	const msg: any = await ctx.modelRegistry
 		.complete(model, { systemPrompt: fill(sn.prompt, { words: String(sn.words) }), messages: [{ role: "user", content: input, timestamp: Date.now() }] } as any, {
 			signal: AbortSignal.timeout(P.SNIPPET_TIMEOUT_MS),
-			headers: { "x-litellm-session-id": ctx.sessionManager.getSessionId(), "x-litellm-tags": `system-one,kind:snippet,snippet:${name}` },
+			headers: { "x-litellm-session-id": ctx.sessionManager.getSessionId(), "x-litellm-tags": `coxswain,kind:snippet,snippet:${name}` },
 		} as any)
 		.catch((e: unknown) => ({ stopReason: "error", errorMessage: String(e) }));
 	record(ctx, `snippet:${name}`, P.SNIPPET_MODEL, msg, Date.now() - t0);
@@ -738,7 +738,7 @@ export default function (pi: ExtensionAPI) {
 		promptGuidelines: [
 			"Use watch instead of sleep loops, polling, or blocking on slow commands, and keep working while it runs.",
 			"State the purpose (what you are waiting for or watching for); relevance is judged against it.",
-			"After delegating a Brightbot job, watch `~/.pi/agent/system-one/sources/s1-source brightbot <job-id>` instead of polling it: replies, interventions, and the terminal state are delivered to you.",
+			"After delegating a Brightbot job, watch `~/.pi/agent/coxswain/sources/coxswain-source brightbot <job-id>` instead of polling it: replies, interventions, and the terminal state are delivered to you.",
 			"GitHub (notifications, your PRs' checks and reviews) and beads are already watched as standing feeds; see watch list.",
 		],
 		parameters: Type.Object({

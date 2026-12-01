@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""System One tooling.
+"""Coxswain tooling.
 
-    system-one cost <sessionId-or-prefix>
+    coxswain cost <sessionId-or-prefix>
 
 Decision-model tokens and cost by model and kind, from the per-call rows in
 judgments.jsonl, and the routing saving from the session's system-one-usage
@@ -12,7 +12,7 @@ import glob, json, os, sys
 from collections import defaultdict
 
 HOME = os.path.expanduser("~/.pi/agent")
-LOG = f"{HOME}/system-one/judgments.jsonl"
+LOG = f"{HOME}/coxswain/judgments.jsonl"
 
 
 def cost(prefix):
